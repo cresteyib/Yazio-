@@ -1,0 +1,576 @@
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Dumbbell,
+  Flame,
+  Plus,
+  QrCode,
+  ScanBarcode,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useYazio } from '../context/YazioContext';
+import type { FoodItem, MealEntry, MealType } from '../types';
+import {
+  addDays,
+  getRelativeDateLabel,
+  getShortDayFr,
+  getWeekStrip,
+  MEAL_META,
+  toDateKey,
+} from '../utils/nutrition';
+import { ActivityModal } from './ActivityModal';
+import { AiMealModal } from './AiMealModal';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { CalendarModal } from './CalendarModal';
+import { FoodModal } from './FoodModal';
+
+const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+export function JournalTab() {
+  const {
+    selectedDate,
+    setSelectedDate,
+    goals,
+    currentDayLog,
+    removeMealEntry,
+    setWaterGlasses,
+    removeActivity,
+  } = useYazio();
+
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [foodModalState, setFoodModalState] = useState<{
+    open: boolean;
+    mealType: MealType;
+    initialFood?: FoodItem | null;
+    editingEntry?: { mealType: MealType; entry: MealEntry } | null;
+  }>({ open: false, mealType: 'lunch' });
+  const [scannerState, setScannerState] = useState<{ open: boolean; mealType: MealType }>({
+    open: false,
+    mealType: 'lunch',
+  });
+  const [aiModalState, setAiModalState] = useState<{ open: boolean; mealType: MealType }>({
+    open: false,
+    mealType: 'lunch',
+  });
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+
+  const todayKey = toDateKey();
+  const weekDays = useMemo(() => getWeekStrip(selectedDate), [selectedDate]);
+
+  // Calculs caloriques & macros du jour
+  const totals = useMemo(() => {
+    let calories = 0;
+    let carbs = 0;
+    let protein = 0;
+    let fat = 0;
+
+    for (const mealType of MEAL_ORDER) {
+      for (const entry of currentDayLog.meals[mealType]) {
+        calories += entry.calories;
+        carbs += entry.carbs;
+        protein += entry.protein;
+        fat += entry.fat;
+      }
+    }
+
+    const burned = currentDayLog.activities.reduce((sum, a) => sum + a.caloriesBurned, 0);
+    const totalBudget = goals.calories + burned;
+    const remaining = totalBudget - calories;
+
+    return {
+      consumed: Math.round(calories),
+      burned: Math.round(burned),
+      totalBudget: Math.round(totalBudget),
+      remaining: Math.round(remaining),
+      carbs: Math.round(carbs),
+      protein: Math.round(protein),
+      fat: Math.round(fat),
+    };
+  }, [currentDayLog, goals.calories]);
+
+  // Paramètres anneau SVG
+  const radius = 58;
+  const circumference = 2 * Math.PI * radius;
+  const rawProgress = totals.totalBudget > 0 ? totals.consumed / totals.totalBudget : 0;
+  const clampedProgress = Math.max(0, Math.min(1, rawProgress));
+  const strokeDashoffset = circumference * (1 - clampedProgress);
+  const isOverBudget = totals.remaining < 0;
+
+  const totalGlassSlots = Math.max(currentDayLog.waterGoalGlasses, currentDayLog.waterGlasses);
+  const litersDrunk = (currentDayLog.waterGlasses * 0.25).toFixed(2).replace('.', ',');
+  const litersGoal = (currentDayLog.waterGoalGlasses * 0.25).toFixed(1).replace('.', ',');
+
+  const openFoodSearch = (mealType: MealType) => {
+    setFoodModalState({ open: true, mealType, initialFood: null, editingEntry: null });
+  };
+
+  const openEditEntry = (mealType: MealType, entry: MealEntry) => {
+    setFoodModalState({ open: true, mealType, initialFood: null, editingEntry: { mealType, entry } });
+  };
+
+  const handleBarcodeProductFound = (food: FoodItem) => {
+    const mealType = scannerState.mealType;
+    setScannerState({ open: false, mealType });
+    setFoodModalState({ open: true, mealType, initialFood: food, editingEntry: null });
+  };
+
+  return (
+    <div className="space-y-4 pb-6">
+      {/* Sélecteur de date interactif */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setSelectedDate(addDays(selectedDate, -1))}
+            aria-label="Jour précédent"
+            className="w-9 h-9 rounded-full flex items-center justify-center yazio-card active:scale-95 transition-transform"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCalendarOpen(true)}
+            className="flex items-center gap-2 px-4 py-2 rounded-full yazio-card text-sm font-bold transition-transform active:scale-95"
+          >
+            <Calendar className="w-4 h-4" style={{ color: 'var(--accent-emerald)' }} />
+            <span>{getRelativeDateLabel(selectedDate, todayKey)}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedDate(addDays(selectedDate, 1))}
+            aria-label="Jour suivant"
+            className="w-9 h-9 rounded-full flex items-center justify-center yazio-card active:scale-95 transition-transform"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Bande de 7 jours */}
+        <div className="grid grid-cols-7 gap-1.5">
+          {weekDays.map((dateKey) => {
+            const { weekday, dayNum } = getShortDayFr(dateKey);
+            const active = dateKey === selectedDate;
+            const isToday = dateKey === todayKey;
+            return (
+              <button
+                key={dateKey}
+                type="button"
+                onClick={() => setSelectedDate(dateKey)}
+                className="py-2 rounded-2xl flex flex-col items-center justify-center transition-all active:scale-95"
+                style={{
+                  backgroundColor: active
+                    ? 'var(--accent-emerald)'
+                    : isToday
+                    ? 'var(--accent-emerald-soft)'
+                    : 'var(--bg-card)',
+                  border: active ? '1px solid var(--accent-emerald)' : '1px solid var(--border-color)',
+                  color: active ? '#FFFFFF' : isToday ? 'var(--accent-emerald)' : 'var(--text-secondary)',
+                }}
+              >
+                <span className="text-[10px] font-semibold uppercase tracking-wide">{weekday}</span>
+                <span
+                  className="text-sm font-bold tabular-nums mt-0.5"
+                  style={{ color: active ? '#FFFFFF' : 'var(--text-primary)' }}
+                >
+                  {dayNum}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Tableau de bord supérieur fidèle à YAZIO */}
+      <section className="yazio-card p-5">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-5">
+          {/* Calories consommées */}
+          <div className="text-center">
+            <div className="text-xl font-extrabold tabular-nums">{totals.consumed}</div>
+            <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Consommées
+            </div>
+          </div>
+
+          {/* Anneau SVG central animé */}
+          <div className="relative w-[144px] h-[144px] flex items-center justify-center">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 140 140" aria-label="Anneau des calories restantes">
+              <circle
+                cx="70"
+                cy="70"
+                r={radius}
+                fill="none"
+                stroke="var(--ring-track)"
+                strokeWidth="11"
+              />
+              <circle
+                cx="70"
+                cy="70"
+                r={radius}
+                fill="none"
+                stroke={isOverBudget ? 'var(--accent-danger)' : 'var(--accent-emerald)'}
+                strokeWidth="11"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                style={{ transition: 'stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s ease' }}
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+              <span
+                className="text-[28px] leading-none font-extrabold tabular-nums tracking-tight"
+                style={{ color: isOverBudget ? 'var(--accent-danger)' : 'var(--text-primary)' }}
+              >
+                {Math.abs(totals.remaining)}
+              </span>
+              <span className="text-[11px] font-semibold mt-1" style={{ color: 'var(--text-secondary)' }}>
+                {isOverBudget ? 'kcal en trop' : 'Restantes'}
+              </span>
+              <span className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                Obj. {goals.calories} kcal
+              </span>
+            </div>
+          </div>
+
+          {/* Calories brûlées */}
+          <div className="text-center">
+            <div className="text-xl font-extrabold tabular-nums" style={{ color: 'var(--accent-amber)' }}>
+              {totals.burned}
+            </div>
+            <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Brûlées
+            </div>
+          </div>
+        </div>
+
+        {/* 3 Barres de macronutriments */}
+        <div className="grid grid-cols-3 gap-3 pt-4 border-t" style={{ borderColor: 'var(--border-color)' }}>
+          {[
+            { label: 'Glucides', value: totals.carbs, target: goals.carbs, color: 'var(--accent-blue)' },
+            { label: 'Protéines', value: totals.protein, target: goals.protein, color: 'var(--accent-emerald)' },
+            { label: 'Lipides', value: totals.fat, target: goals.fat, color: 'var(--accent-amber)' },
+          ].map((macro) => {
+            const pct = Math.min(100, Math.round((macro.value / Math.max(1, macro.target)) * 100));
+            return (
+              <div key={macro.label}>
+                <div className="flex items-center justify-between text-[11px] font-semibold mb-1.5">
+                  <span style={{ color: 'var(--text-secondary)' }}>{macro.label}</span>
+                </div>
+                <div
+                  className="h-2 rounded-full overflow-hidden mb-1.5"
+                  style={{ backgroundColor: 'var(--ring-track)' }}
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ width: `${pct}%`, backgroundColor: macro.color }}
+                  />
+                </div>
+                <div className="text-[11px] font-bold tabular-nums">
+                  {macro.value}{' '}
+                  <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
+                    / {macro.target} g
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Raccourcis Assistant Repas IA & Scanner */}
+      <section className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => setAiModalState({ open: true, mealType: 'lunch' })}
+          className="yazio-card p-3 flex items-center gap-2.5 text-left transition-transform active:scale-[0.98]"
+        >
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--accent-blue-soft)', color: 'var(--accent-blue)' }}
+          >
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold leading-tight">Assistant IA</div>
+            <div className="text-[11px] leading-tight mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Photo ou texte
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setScannerState({ open: true, mealType: 'snack' })}
+          className="yazio-card p-3 flex items-center gap-2.5 text-left transition-transform active:scale-[0.98]"
+        >
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+          >
+            <ScanBarcode className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold leading-tight">Scanner EAN</div>
+            <div className="text-[11px] leading-tight mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Caméra ou photo
+            </div>
+          </div>
+        </button>
+      </section>
+
+      {/* 4 Sections de repas */}
+      <section className="space-y-3">
+        {MEAL_ORDER.map((mealType) => {
+          const meta = MEAL_META[mealType];
+          const entries = currentDayLog.meals[mealType];
+          const mealCalories = entries.reduce((sum, item) => sum + item.calories, 0);
+
+          return (
+            <div key={mealType} className="yazio-card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-2xl flex items-center justify-center text-xl shrink-0 yazio-elevated"
+                  >
+                    {meta.emoji}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold truncate">{meta.label}</h3>
+                    <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {mealCalories > 0 ? `${mealCalories} kcal` : meta.recommendedRange}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setScannerState({ open: true, mealType })}
+                    aria-label={`Scanner pour ${meta.label}`}
+                    className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated transition-transform active:scale-90"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <QrCode className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openFoodSearch(mealType)}
+                    aria-label={`Ajouter un aliment à ${meta.label}`}
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white transition-transform active:scale-90"
+                    style={{ backgroundColor: 'var(--accent-emerald)' }}
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {entries.length > 0 && (
+                <div className="mt-3 pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {entries.map((entry) => (
+                    <div
+                      key={entry.id}
+                      onClick={() => openEditEntry(mealType, entry)}
+                      className="flex items-center justify-between gap-2 py-1.5 px-2 -mx-2 rounded-xl cursor-pointer transition-colors hover:bg-white/[0.03]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-lg shrink-0">{entry.emoji}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{entry.name}</div>
+                          <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                            {entry.grams} g · P {entry.protein}g · G {entry.carbs}g · L {entry.fat}g
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-bold tabular-nums">{entry.calories} kcal</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeMealEntry(mealType, entry.id);
+                          }}
+                          aria-label={`Supprimer ${entry.name}`}
+                          className="p-1.5 rounded-lg"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Suivi d'hydratation interactif (verres de 250 ml) */}
+      <section className="yazio-card p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-2xl flex items-center justify-center"
+              style={{ backgroundColor: 'var(--accent-blue-soft)', color: 'var(--accent-blue)' }}
+            >
+              <Droplets className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold">Hydratation</h3>
+              <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                {litersDrunk} / {litersGoal} L ({currentDayLog.waterGlasses} × 250 ml)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setWaterGlasses(currentDayLog.waterGlasses + 1)}
+            aria-label="Ajouter un verre d’eau de 250 ml"
+            className="px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1 transition-transform active:scale-95"
+            style={{ backgroundColor: 'var(--accent-blue)' }}
+          >
+            <Plus className="w-3.5 h-3.5" /> 250 ml
+          </button>
+        </div>
+
+        <div className="grid grid-cols-8 gap-2">
+          {Array.from({ length: totalGlassSlots }).map((_, idx) => {
+            const glassNum = idx + 1;
+            const filled = glassNum <= currentDayLog.waterGlasses;
+            return (
+              <button
+                key={glassNum}
+                type="button"
+                onClick={() =>
+                  setWaterGlasses(filled && glassNum === currentDayLog.waterGlasses ? glassNum - 1 : glassNum)
+                }
+                aria-label={`Verre d’eau ${glassNum} (250 ml)`}
+                className="h-12 rounded-xl relative overflow-hidden flex items-end justify-center transition-transform active:scale-90"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  border: filled ? '1.5px solid var(--accent-blue)' : '1px solid var(--border-subtle)',
+                }}
+              >
+                <div
+                  className={`w-full transition-all duration-300 ${filled ? 'animate-water-fill' : ''}`}
+                  style={{
+                    height: filled ? '82%' : '0%',
+                    background: 'linear-gradient(180deg, #60A5FA 0%, #3B82F6 100%)',
+                    opacity: filled ? 0.9 : 0,
+                  }}
+                />
+                <span
+                  className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums"
+                  style={{ color: filled ? '#FFFFFF' : 'var(--text-muted)' }}
+                >
+                  {filled ? '✓' : '250'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Suivi des activités physiques */}
+      <section className="yazio-card p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-2xl flex items-center justify-center"
+              style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
+            >
+              <Dumbbell className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold">Activités physiques</h3>
+              <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                {totals.burned > 0 ? `${totals.burned} kcal créditées au journal` : 'Ajoutez une séance sportive'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActivityModalOpen(true)}
+            aria-label="Ajouter une activité sportive"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-white transition-transform active:scale-90"
+            style={{ backgroundColor: 'var(--accent-amber)' }}
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        </div>
+
+        {currentDayLog.activities.length === 0 ? (
+          <button
+            type="button"
+            onClick={() => setActivityModalOpen(true)}
+            className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold yazio-elevated flex items-center justify-center gap-1.5"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <Flame className="w-3.5 h-3.5" style={{ color: 'var(--accent-amber)' }} />
+            Course, marche, musculation, vélo, natation...
+          </button>
+        ) : (
+          <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            {currentDayLog.activities.map((act) => (
+              <div key={act.id} className="flex items-center justify-between py-1">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-lg">{act.emoji}</span>
+                  <div>
+                    <div className="text-xs font-semibold">{act.name}</div>
+                    <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {act.durationMin} min
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--accent-amber)' }}>
+                    +{act.caloriesBurned} kcal
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeActivity(act.id)}
+                    aria-label={`Supprimer ${act.name}`}
+                    className="p-1.5 rounded-lg"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Modales */}
+      <CalendarModal isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      <FoodModal
+        isOpen={foodModalState.open}
+        initialMealType={foodModalState.mealType}
+        initialFood={foodModalState.initialFood}
+        editingEntry={foodModalState.editingEntry}
+        onClose={() => setFoodModalState((prev) => ({ ...prev, open: false }))}
+      />
+      <BarcodeScannerModal
+        isOpen={scannerState.open}
+        targetMeal={scannerState.mealType}
+        onClose={() => setScannerState((prev) => ({ ...prev, open: false }))}
+        onProductFound={handleBarcodeProductFound}
+      />
+      <AiMealModal
+        isOpen={aiModalState.open}
+        initialMealType={aiModalState.mealType}
+        onClose={() => setAiModalState((prev) => ({ ...prev, open: false }))}
+      />
+      <ActivityModal isOpen={activityModalOpen} onClose={() => setActivityModalOpen(false)} />
+    </div>
+  );
+}

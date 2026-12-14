@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-outer: #080b10;
+  --bg-app: #0f131a;
+  --bg-card: #171d27;
+  --bg-elevated: #202836;
+  --bg-nav: rgba(23, 29, 39, 0.9);
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.045);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent-emerald: #10b981;
+  --accent-emerald-soft: rgba(16, 185, 129, 0.14);
+  --accent-blue: #3b82f6;
+  --accent-blue-soft: rgba(59, 130, 246, 0.14);
+  --accent-amber: #f59e0b;
+  --accent-amber-soft: rgba(245, 158, 11, 0.14);
+  --accent-danger: #ef4444;
+  --accent-danger-soft: rgba(239, 68, 68, 0.14);
+  --ring-track: #242e3e;
+  --shadow-shell: 0 25px 70px -15px rgba(0, 0, 0, 0.78);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.22);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-outer: #dbe4ef;
+  --bg-app: #f4f7fa;
+  --bg-card: #ffffff;
+  --bg-elevated: #eef2f7;
+  --bg-nav: rgba(255, 255, 255, 0.94);
+  --border-color: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.05);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --accent-emerald: #059669;
+  --accent-emerald-soft: rgba(16, 185, 129, 0.12);
+  --accent-blue: #2563eb;
+  --accent-blue-soft: rgba(59, 130, 246, 0.12);
+  --accent-amber: #d97706;
+  --accent-amber-soft: rgba(245, 158, 11, 0.14);
+  --accent-danger: #dc2626;
+  --accent-danger-soft: rgba(239, 68, 68, 0.12);
+  --ring-track: #e2e8f0;
+  --shadow-shell: 0 24px 60px -18px rgba(15, 23, 42, 0.22);
+  --shadow-card: 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-outer);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: contain;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mobile-first iPhone centered shell on desktop, true fullscreen on phone */
+.iphone-shell {
+  width: 100%;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+@media (min-width: 480px) {
+  .iphone-shell {
+    max-width: 430px;
+    box-shadow: var(--shadow-shell);
+    border-left: 1px solid var(--border-color);
+    border-right: 1px solid var(--border-color);
+  }
+}
+
+.safe-pt {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.safe-pb {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+.yazio-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.yazio-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Masquer la scrollbar horizontale tout en gardant le défilement tactile fluide */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Animations douces */
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes fade-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-pop {
+  animation: fade-pop 0.22s ease-out;
+}
+
+@keyframes scan-line {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(128px);
+  }
+}
+
+.animate-scan-line {
+  animation: scan-line 2.2s ease-in-out infinite;
+}
+
+@keyframes water-wave {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.animate-water-fill {
+  animation: water-wave 1.8s ease-in-out infinite;
+}

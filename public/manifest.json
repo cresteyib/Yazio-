@@ -1,0 +1,32 @@
+{
+  "name": "YAZIO — Compteur de Calories & Jeûne",
+  "short_name": "YAZIO",
+  "description": "Journal alimentaire, compteur de calories, scanner de codes-barres, assistant repas IA et jeûne intermittent.",
+  "lang": "fr-FR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F131A",
+  "theme_color": "#0F131A",
+  "categories": ["health", "fitness", "lifestyle", "food"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
