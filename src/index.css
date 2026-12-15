@@ -4,11 +4,18 @@
 [data-theme="dark"] {
   --bg-outer: #080b10;
   --bg-app: #0f131a;
+  --bg-header: #0f131a;
   --bg-card: #171d27;
   --bg-elevated: #202836;
   --bg-nav: rgba(23, 29, 39, 0.9);
+  --glass-bg: rgba(22, 28, 39, 0.76);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.72), 0 4px 16px rgba(0, 0, 0, 0.36);
+  --glass-pill-bg: rgba(16, 185, 129, 0.18);
+  --glass-pill-border: rgba(16, 185, 129, 0.34);
   --border-color: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.045);
+  --border-subtle: rgba(255, 255, 255, 0.05);
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
@@ -29,9 +36,16 @@
 [data-theme="light"] {
   --bg-outer: #dbe4ef;
   --bg-app: #f4f7fa;
+  --bg-header: #ffffff;
   --bg-card: #ffffff;
   --bg-elevated: #eef2f7;
   --bg-nav: rgba(255, 255, 255, 0.94);
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.9);
+  --glass-highlight: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 18px 36px -12px rgba(15, 23, 42, 0.18), 0 2px 10px rgba(15, 23, 42, 0.08);
+  --glass-pill-bg: rgba(16, 185, 129, 0.14);
+  --glass-pill-border: rgba(5, 150, 105, 0.26);
   --border-color: rgba(15, 23, 42, 0.08);
   --border-subtle: rgba(15, 23, 42, 0.05);
   --text-primary: #0f172a;
@@ -110,6 +124,32 @@ h3,
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
 
+/* En-tête supérieur 100 % opaque et ultra-net (sans aucun flou) */
+.yazio-header-crisp {
+  background-color: var(--bg-header);
+  border-bottom: 1px solid var(--border-color);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+/* Dock inférieur Apple / Liquid Glass */
+.apple-glass-dock {
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+}
+
+.apple-glass-active-pill {
+  background-color: var(--glass-pill-bg);
+  border: 1px solid var(--glass-pill-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
 .yazio-card {
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -121,6 +161,54 @@ h3,
 .yazio-elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
+}
+
+/* Curseurs de macros colorés et tactiles */
+.macro-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.macro-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid var(--thumb-color, var(--accent-emerald));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease;
+}
+
+.macro-range::-webkit-slider-thumb:active {
+  transform: scale(1.12);
+}
+
+.macro-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid var(--thumb-color, var(--accent-emerald));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.macro-range-protein {
+  --thumb-color: var(--accent-emerald);
+}
+
+.macro-range-carbs {
+  --thumb-color: var(--accent-blue);
+}
+
+.macro-range-fat {
+  --thumb-color: var(--accent-amber);
 }
 
 /* Masquer la scrollbar horizontale tout en gardant le défilement tactile fluide */

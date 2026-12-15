@@ -1,10 +1,69 @@
 import { Calculator, Moon, Share, Smartphone, Sun, User } from 'lucide-react';
+import { useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { ActivityLevel, Gender, WeightGoal } from '../types';
-import { ACTIVITY_MULTIPLIERS, GOAL_ADJUSTMENTS } from '../utils/nutrition';
+import { ACTIVITY_MULTIPLIERS, calculateNutritionGoals, GOAL_ADJUSTMENTS } from '../utils/nutrition';
+
+type NumericFieldKey = 'age' | 'heightCm' | 'weightKg' | 'targetWeightKg';
+
+const FIELD_LIMITS: Record<NumericFieldKey, { min: number; max: number; decimals: number }> = {
+  age: { min: 14, max: 99, decimals: 0 },
+  heightCm: { min: 120, max: 230, decimals: 0 },
+  weightKg: { min: 35, max: 220, decimals: 1 },
+  targetWeightKg: { min: 35, max: 220, decimals: 1 },
+};
+
+function sanitizeTextNumeric(raw: string, allowDecimal: boolean): string {
+  if (!allowDecimal) {
+    return raw.replace(/[^0-9]/g, '');
+  }
+  const normalized = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const dotIdx = normalized.indexOf('.');
+  if (dotIdx === -1) return normalized;
+  return normalized.slice(0, dotIdx + 1) + normalized.slice(dotIdx + 1).replace(/\./g, '');
+}
 
 export function ProfileTab() {
-  const { theme, setTheme, profile, updateProfile, goals } = useYazio();
+  const { theme, setTheme, profile, updateProfile, goals, customMacros } = useYazio();
+  const [drafts, setDrafts] = useState<Partial<Record<NumericFieldKey, string>>>({});
+  const autoGoals = calculateNutritionGoals(profile);
+
+  const handleNumericChange = (key: NumericFieldKey, raw: string) => {
+    const { min, max, decimals } = FIELD_LIMITS[key];
+    const clean = sanitizeTextNumeric(raw, decimals > 0);
+    setDrafts((prev) => ({ ...prev, [key]: clean }));
+
+    if (clean === '' || clean === '.') return;
+    const parsed = parseFloat(clean);
+    if (Number.isNaN(parsed)) return;
+
+    if (parsed >= min && parsed <= max) {
+      const value =
+        decimals === 0 ? Math.round(parsed) : Math.round(parsed * 10) / 10;
+      updateProfile({ [key]: value });
+    }
+  };
+
+  const handleNumericBlur = (key: NumericFieldKey) => {
+    const raw = drafts[key];
+    if (raw !== undefined) {
+      const { min, max, decimals } = FIELD_LIMITS[key];
+      const parsed = parseFloat(raw);
+      if (!Number.isNaN(parsed)) {
+        const clamped = Math.max(min, Math.min(max, parsed));
+        const value =
+          decimals === 0 ? Math.round(clamped) : Math.round(clamped * 10) / 10;
+        updateProfile({ [key]: value });
+      }
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+
+  const fieldValue = (key: NumericFieldKey) => drafts[key] ?? String(profile[key]);
 
   return (
     <div className="space-y-4 pb-6">
@@ -82,7 +141,7 @@ export function ProfileTab() {
         </div>
       </section>
 
-      {/* Calculateur Mifflin-St Jeor en temps réel */}
+      {/* Calculateur Mifflin-St Jeor avec champs texte standards */}
       <section className="yazio-card p-4 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -123,65 +182,102 @@ export function ProfileTab() {
           </div>
         </div>
 
-        {/* Âge / Taille / Poids / Cible */}
+        {/* Âge / Taille / Poids / Cible : champs texte standards sans bugs de clavier */}
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
+            <label htmlFor="profile-age" className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
               Âge (ans)
             </label>
-            <input
-              type="number"
-              min={14}
-              max={99}
-              value={profile.age}
-              onChange={(e) => updateProfile({ age: Math.max(14, Number(e.target.value) || 20) })}
-              className="w-full px-3 py-2.5 rounded-xl text-sm font-bold tabular-nums outline-none"
+            <div
+              className="flex items-center px-3 py-2.5 rounded-xl"
               style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
-            />
+            >
+              <input
+                id="profile-age"
+                type="text"
+                autoComplete="off"
+                value={fieldValue('age')}
+                onChange={(e) => handleNumericChange('age', e.target.value)}
+                onBlur={() => handleNumericBlur('age')}
+                placeholder="29"
+                className="w-full text-sm font-bold tabular-nums bg-transparent outline-none"
+              />
+              <span className="text-[11px] font-semibold shrink-0 ml-1" style={{ color: 'var(--text-muted)' }}>
+                ans
+              </span>
+            </div>
           </div>
+
           <div>
-            <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
+            <label htmlFor="profile-height" className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
               Taille (cm)
             </label>
-            <input
-              type="number"
-              min={120}
-              max={230}
-              value={profile.heightCm}
-              onChange={(e) => updateProfile({ heightCm: Math.max(120, Number(e.target.value) || 165) })}
-              className="w-full px-3 py-2.5 rounded-xl text-sm font-bold tabular-nums outline-none"
+            <div
+              className="flex items-center px-3 py-2.5 rounded-xl"
               style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
-            />
+            >
+              <input
+                id="profile-height"
+                type="text"
+                autoComplete="off"
+                value={fieldValue('heightCm')}
+                onChange={(e) => handleNumericChange('heightCm', e.target.value)}
+                onBlur={() => handleNumericBlur('heightCm')}
+                placeholder="168"
+                className="w-full text-sm font-bold tabular-nums bg-transparent outline-none"
+              />
+              <span className="text-[11px] font-semibold shrink-0 ml-1" style={{ color: 'var(--text-muted)' }}>
+                cm
+              </span>
+            </div>
           </div>
+
           <div>
-            <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
+            <label htmlFor="profile-weight" className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
               Poids actuel (kg)
             </label>
-            <input
-              type="number"
-              step="0.1"
-              min={35}
-              max={220}
-              value={profile.weightKg}
-              onChange={(e) => updateProfile({ weightKg: Math.max(35, Number(e.target.value) || 60) })}
-              className="w-full px-3 py-2.5 rounded-xl text-sm font-bold tabular-nums outline-none"
+            <div
+              className="flex items-center px-3 py-2.5 rounded-xl"
               style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
-            />
+            >
+              <input
+                id="profile-weight"
+                type="text"
+                autoComplete="off"
+                value={fieldValue('weightKg')}
+                onChange={(e) => handleNumericChange('weightKg', e.target.value)}
+                onBlur={() => handleNumericBlur('weightKg')}
+                placeholder="64.2"
+                className="w-full text-sm font-bold tabular-nums bg-transparent outline-none"
+              />
+              <span className="text-[11px] font-semibold shrink-0 ml-1" style={{ color: 'var(--text-muted)' }}>
+                kg
+              </span>
+            </div>
           </div>
+
           <div>
-            <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
+            <label htmlFor="profile-target-weight" className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
               Poids cible (kg)
             </label>
-            <input
-              type="number"
-              step="0.1"
-              min={35}
-              max={220}
-              value={profile.targetWeightKg}
-              onChange={(e) => updateProfile({ targetWeightKg: Math.max(35, Number(e.target.value) || 60) })}
-              className="w-full px-3 py-2.5 rounded-xl text-sm font-bold tabular-nums outline-none"
+            <div
+              className="flex items-center px-3 py-2.5 rounded-xl"
               style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
-            />
+            >
+              <input
+                id="profile-target-weight"
+                type="text"
+                autoComplete="off"
+                value={fieldValue('targetWeightKg')}
+                onChange={(e) => handleNumericChange('targetWeightKg', e.target.value)}
+                onBlur={() => handleNumericBlur('targetWeightKg')}
+                placeholder="60.0"
+                className="w-full text-sm font-bold tabular-nums bg-transparent outline-none"
+              />
+              <span className="text-[11px] font-semibold shrink-0 ml-1" style={{ color: 'var(--text-muted)' }}>
+                kg
+              </span>
+            </div>
           </div>
         </div>
 
@@ -255,14 +351,21 @@ export function ProfileTab() {
         <div className="p-3.5 rounded-2xl yazio-elevated space-y-2.5">
           <div className="flex items-center justify-between text-xs">
             <span style={{ color: 'var(--text-secondary)' }}>Dépense de maintien (TDEE)</span>
-            <span className="font-bold tabular-nums">{goals.tdee} kcal / j</span>
+            <span className="font-bold tabular-nums">{autoGoals.tdee} kcal / j</span>
           </div>
           <div className="flex items-center justify-between text-sm">
-            <span className="font-bold">Objectif Journal appliqué</span>
+            <span className="font-bold">
+              {customMacros.enabled ? 'Objectif personnalisé actif' : 'Objectif Journal appliqué'}
+            </span>
             <span className="font-extrabold text-base tabular-nums" style={{ color: 'var(--accent-emerald)' }}>
               {goals.calories} kcal / j
             </span>
           </div>
+          {customMacros.enabled && (
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Estimation Mifflin-St Jeor : {autoGoals.calories} kcal / j (modifié dans l’onglet Nutrition)
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2 pt-2 border-t text-center text-xs tabular-nums" style={{ borderColor: 'var(--border-subtle)' }}>
             <div>
               <div style={{ color: 'var(--text-muted)' }}>Glucides</div>

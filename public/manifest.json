@@ -1,7 +1,7 @@
 {
-  "name": "YAZIO — Compteur de Calories & Jeûne",
+  "name": "YAZIO — Nutrition, Calories & Macros",
   "short_name": "YAZIO",
-  "description": "Journal alimentaire, compteur de calories, scanner de codes-barres, assistant repas IA et jeûne intermittent.",
+  "description": "Journal alimentaire, compteur de calories, optimisation des macros par repas, générateur de menus, scanner de codes-barres et assistant repas IA.",
   "lang": "fr-FR",
   "start_url": "./",
   "scope": "./",

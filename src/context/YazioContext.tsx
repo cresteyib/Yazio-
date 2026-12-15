@@ -2,23 +2,27 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { FRENCH_FOODS_DB } from '../data/foods';
 import type {
   ActivityEntry,
+  CustomMacroTargets,
   DayLog,
-  FastingProtocolId,
-  FastingState,
   FoodItem,
   MealEntry,
+  MealMacroDistribution,
+  MealMacroTarget,
   MealType,
   NutritionGoals,
-  Recipe,
   ThemeMode,
   UserProfile,
   WeightEntry,
 } from '../types';
 import {
   addDays,
+  calculateMealTargets,
   calculateNutritionGoals,
   computeMacrosForGrams,
   createMealEntryFromFood,
+  DEFAULT_MEAL_DISTRIBUTION,
+  MEAL_ORDER,
+  resolveNutritionGoals,
   toDateKey,
 } from '../utils/nutrition';
 
@@ -27,10 +31,11 @@ const THEME_STORAGE_KEY = 'yazio_theme_v1';
 
 interface PersistedState {
   profile: UserProfile;
+  customMacros: CustomMacroTargets;
+  mealDistribution: MealMacroDistribution;
   customFoods: FoodItem[];
   days: Record<string, DayLog>;
   weightHistory: WeightEntry[];
-  fasting: FastingState;
 }
 
 interface ToastMessage {
@@ -47,6 +52,12 @@ interface YazioContextValue {
   profile: UserProfile;
   updateProfile: (patch: Partial<UserProfile>) => void;
   goals: NutritionGoals;
+  customMacros: CustomMacroTargets;
+  setCustomMacros: (macros: { protein: number; carbs: number; fat: number }) => void;
+  resetCustomMacros: () => void;
+  mealDistribution: MealMacroDistribution;
+  setMealDistribution: (distribution: MealMacroDistribution) => void;
+  mealTargets: Record<MealType, MealMacroTarget>;
   allFoods: FoodItem[];
   customFoods: FoodItem[];
   addCustomFood: (food: Omit<FoodItem, 'id' | 'isCustom'>) => FoodItem;
@@ -57,17 +68,17 @@ interface YazioContextValue {
     mealType: MealType,
     items: Array<{ food: FoodItem; grams: number; source?: MealEntry['source'] }>
   ) => void;
+  replaceMealEntries: (
+    mealType: MealType,
+    items: Array<{ food: FoodItem; grams: number; source?: MealEntry['source'] }>,
+    customToast?: string
+  ) => void;
+  applyFullDayMenu: (menuMeals: Record<MealType, Array<{ food: FoodItem; grams: number }>>) => void;
   updateMealEntryGrams: (mealType: MealType, entryId: string, grams: number) => void;
   removeMealEntry: (mealType: MealType, entryId: string) => void;
   setWaterGlasses: (glasses: number) => void;
   addActivity: (entry: Omit<ActivityEntry, 'id'>) => void;
   removeActivity: (activityEntryId: string) => void;
-  fasting: FastingState;
-  setFastingProtocol: (protocol: FastingProtocolId) => void;
-  startFasting: () => void;
-  stopFasting: () => void;
-  simulateFastingHours: (hours: number) => void;
-  addRecipeToJournal: (recipe: Recipe, servings: number, mealType: MealType) => void;
   weightHistory: WeightEntry[];
   addWeightEntry: (weightKg: number, dateKey?: string) => void;
   removeWeightEntry: (id: string) => void;
@@ -110,6 +121,7 @@ function buildInitialState(): PersistedState {
     waterGoalLiters: 2.0,
   };
 
+  const baseGoals = calculateNutritionGoals(defaultProfile);
   const waterGoalGlasses = Math.round((defaultProfile.waterGoalLiters * 1000) / 250);
 
   const todayLog: DayLog = {
@@ -177,28 +189,19 @@ function buildInitialState(): PersistedState {
 
   return {
     profile: defaultProfile,
+    customMacros: {
+      enabled: false,
+      protein: baseGoals.protein,
+      carbs: baseGoals.carbs,
+      fat: baseGoals.fat,
+    },
+    mealDistribution: { ...DEFAULT_MEAL_DISTRIBUTION },
     customFoods: [],
     days: {
       [yesterday]: yesterdayLog,
       [today]: todayLog,
     },
     weightHistory,
-    fasting: {
-      protocol: '16:8',
-      isActive: false,
-      startTime: null,
-      simulatedOffsetMs: 0,
-      history: [
-        {
-          id: 'fast_seed_1',
-          protocol: '16:8',
-          startTime: Date.now() - 40 * 3600 * 1000,
-          endTime: Date.now() - 24 * 3600 * 1000,
-          durationHours: 16.2,
-          completedTarget: true,
-        },
-      ],
-    },
   };
 }
 
@@ -206,9 +209,41 @@ function loadInitialState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return buildInitialState();
-    const parsed = JSON.parse(raw) as PersistedState;
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
     if (!parsed || !parsed.profile || !parsed.days) return buildInitialState();
-    return parsed;
+    const baseGoals = calculateNutritionGoals(parsed.profile);
+    const customMacros: CustomMacroTargets = parsed.customMacros
+      ? {
+          enabled: Boolean(parsed.customMacros.enabled),
+          protein: Number(parsed.customMacros.protein) || baseGoals.protein,
+          carbs: Number(parsed.customMacros.carbs) || baseGoals.carbs,
+          fat: Number(parsed.customMacros.fat) || baseGoals.fat,
+        }
+      : {
+          enabled: false,
+          protein: baseGoals.protein,
+          carbs: baseGoals.carbs,
+          fat: baseGoals.fat,
+        };
+
+    const rawDist = parsed.mealDistribution;
+    const mealDistribution: MealMacroDistribution =
+      rawDist &&
+      typeof rawDist.breakfast === 'number' &&
+      typeof rawDist.lunch === 'number' &&
+      typeof rawDist.dinner === 'number' &&
+      typeof rawDist.snack === 'number'
+        ? rawDist
+        : { ...DEFAULT_MEAL_DISTRIBUTION };
+
+    return {
+      profile: parsed.profile,
+      customMacros,
+      mealDistribution,
+      customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
+      days: parsed.days,
+      weightHistory: Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [],
+    };
   } catch {
     return buildInitialState();
   }
@@ -262,7 +297,16 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
   const setTheme = (nextTheme: ThemeMode) => setThemeState(nextTheme);
   const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
-  const goals = useMemo(() => calculateNutritionGoals(state.profile), [state.profile]);
+  const goals = useMemo(
+    () => resolveNutritionGoals(state.profile, state.customMacros),
+    [state.profile, state.customMacros]
+  );
+
+  const mealTargets = useMemo(
+    () => calculateMealTargets(goals, state.mealDistribution),
+    [goals, state.mealDistribution]
+  );
+
   const allFoods = useMemo(() => [...state.customFoods, ...FRENCH_FOODS_DB], [state.customFoods]);
   const waterGoalGlasses = Math.max(4, Math.round((state.profile.waterGoalLiters * 1000) / 250));
 
@@ -286,6 +330,41 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         ...prev.profile,
         ...patch,
       },
+    }));
+  };
+
+  const setCustomMacros = (macros: { protein: number; carbs: number; fat: number }) => {
+    setState((prev) => ({
+      ...prev,
+      customMacros: {
+        enabled: true,
+        protein: Math.max(20, Math.min(450, Math.round(macros.protein))),
+        carbs: Math.max(10, Math.min(700, Math.round(macros.carbs))),
+        fat: Math.max(15, Math.min(250, Math.round(macros.fat))),
+      },
+    }));
+  };
+
+  const resetCustomMacros = () => {
+    setState((prev) => {
+      const auto = calculateNutritionGoals(prev.profile);
+      return {
+        ...prev,
+        customMacros: {
+          enabled: false,
+          protein: auto.protein,
+          carbs: auto.carbs,
+          fat: auto.fat,
+        },
+      };
+    });
+    showToast('Objectifs réinitialisés selon Mifflin-St Jeor');
+  };
+
+  const setMealDistribution = (distribution: MealMacroDistribution) => {
+    setState((prev) => ({
+      ...prev,
+      mealDistribution: { ...distribution },
     }));
   };
 
@@ -352,7 +431,68 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         },
       };
     });
-    showToast(`${entries.length} aliment${entries.length > 1 ? 's' : ''} ajouté${entries.length > 1 ? 's' : ''} (+${totalCalories} kcal)`);
+    showToast(
+      `${entries.length} aliment${entries.length > 1 ? 's' : ''} ajouté${entries.length > 1 ? 's' : ''} (+${totalCalories} kcal)`
+    );
+  };
+
+  const replaceMealEntries = (
+    mealType: MealType,
+    items: Array<{ food: FoodItem; grams: number; source?: MealEntry['source'] }>,
+    customToast?: string
+  ) => {
+    const entries = items.map((item) =>
+      createMealEntryFromFood(item.food, item.grams, item.source ?? 'menu')
+    );
+    const totalCalories = entries.reduce((acc, e) => acc + e.calories, 0);
+
+    setState((prev) => {
+      const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [selectedDate]: {
+            ...prevDay,
+            meals: {
+              ...prevDay.meals,
+              [mealType]: entries,
+            },
+          },
+        },
+      };
+    });
+
+    showToast(customToast ?? `Repas mis à jour (${totalCalories} kcal)`);
+  };
+
+  const applyFullDayMenu = (menuMeals: Record<MealType, Array<{ food: FoodItem; grams: number }>>) => {
+    let totalCalories = 0;
+    const builtMeals = {} as Record<MealType, MealEntry[]>;
+
+    for (const mealType of MEAL_ORDER) {
+      const entries = (menuMeals[mealType] ?? []).map((item) => {
+        const entry = createMealEntryFromFood(item.food, item.grams, 'menu');
+        totalCalories += entry.calories;
+        return entry;
+      });
+      builtMeals[mealType] = entries;
+    }
+
+    setState((prev) => {
+      const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [selectedDate]: {
+            ...prevDay,
+            meals: builtMeals,
+          },
+        },
+      };
+    });
+    showToast(`Menu complet appliqué au Journal (${totalCalories} kcal)`);
   };
 
   const updateMealEntryGrams = (mealType: MealType, entryId: string, grams: number) => {
@@ -459,121 +599,6 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const setFastingProtocol = (protocol: FastingProtocolId) => {
-    setState((prev) => ({
-      ...prev,
-      fasting: {
-        ...prev.fasting,
-        protocol,
-      },
-    }));
-  };
-
-  const startFasting = () => {
-    setState((prev) => ({
-      ...prev,
-      fasting: {
-        ...prev.fasting,
-        isActive: true,
-        startTime: Date.now(),
-        simulatedOffsetMs: 0,
-      },
-    }));
-    showToast('Jeûne intermittent démarré !');
-  };
-
-  const stopFasting = () => {
-    setState((prev) => {
-      const { startTime, simulatedOffsetMs, protocol, history } = prev.fasting;
-      if (!startTime) {
-        return {
-          ...prev,
-          fasting: { ...prev.fasting, isActive: false, startTime: null, simulatedOffsetMs: 0 },
-        };
-      }
-      const endTime = Date.now() + simulatedOffsetMs;
-      const durationHours = Math.max(0.1, Math.round(((endTime - startTime) / 3600000) * 10) / 10);
-      const targetHours = parseInt(protocol.split(':')[0], 10);
-      const record = {
-        id: `fast_${Date.now()}`,
-        protocol,
-        startTime,
-        endTime,
-        durationHours,
-        completedTarget: durationHours >= targetHours,
-      };
-      return {
-        ...prev,
-        fasting: {
-          ...prev.fasting,
-          isActive: false,
-          startTime: null,
-          simulatedOffsetMs: 0,
-          history: [record, ...history].slice(0, 10),
-        },
-      };
-    });
-    showToast('Session de jeûne enregistrée');
-  };
-
-  const simulateFastingHours = (hours: number) => {
-    setState((prev) => {
-      if (!prev.fasting.isActive) return prev;
-      return {
-        ...prev,
-        fasting: {
-          ...prev.fasting,
-          simulatedOffsetMs: prev.fasting.simulatedOffsetMs + hours * 3600 * 1000,
-        },
-      };
-    });
-  };
-
-  const addRecipeToJournal = (recipe: Recipe, servings: number, mealType: MealType) => {
-    const safeServings = Math.max(0.5, servings);
-    const totalGrams = Math.round(recipe.gramsPerServing * safeServings);
-    const totalCals = Math.round(recipe.caloriesPerServing * safeServings);
-    const totalCarbs = Math.round(recipe.carbsPerServing * safeServings * 10) / 10;
-    const totalProt = Math.round(recipe.proteinPerServing * safeServings * 10) / 10;
-    const totalFat = Math.round(recipe.fatPerServing * safeServings * 10) / 10;
-
-    const factor = 100 / Math.max(1, totalGrams);
-    const entry: MealEntry = {
-      id: `recipe_entry_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      foodId: recipe.id,
-      name: `${recipe.title} (${safeServings} port.)`,
-      emoji: recipe.emoji,
-      grams: totalGrams,
-      calories: totalCals,
-      carbs: totalCarbs,
-      protein: totalProt,
-      fat: totalFat,
-      caloriesPer100g: Math.round(totalCals * factor),
-      carbsPer100g: Math.round(totalCarbs * factor * 10) / 10,
-      proteinPer100g: Math.round(totalProt * factor * 10) / 10,
-      fatPer100g: Math.round(totalFat * factor * 10) / 10,
-      source: 'recipe',
-    };
-
-    setState((prev) => {
-      const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
-      return {
-        ...prev,
-        days: {
-          ...prev.days,
-          [selectedDate]: {
-            ...prevDay,
-            meals: {
-              ...prevDay.meals,
-              [mealType]: [...prevDay.meals[mealType], entry],
-            },
-          },
-        },
-      };
-    });
-    showToast(`${recipe.title} ajouté (+${totalCals} kcal)`);
-  };
-
   const addWeightEntry = (weightKg: number, dateKey: string = toDateKey()) => {
     const rounded = Math.round(weightKg * 10) / 10;
     setState((prev) => {
@@ -621,6 +646,12 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         profile: state.profile,
         updateProfile,
         goals,
+        customMacros: state.customMacros,
+        setCustomMacros,
+        resetCustomMacros,
+        mealDistribution: state.mealDistribution,
+        setMealDistribution,
+        mealTargets,
         allFoods,
         customFoods: state.customFoods,
         addCustomFood,
@@ -628,17 +659,13 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         getDayLog,
         addMealEntry,
         addBatchMealEntries,
+        replaceMealEntries,
+        applyFullDayMenu,
         updateMealEntryGrams,
         removeMealEntry,
         setWaterGlasses,
         addActivity,
         removeActivity,
-        fasting: state.fasting,
-        setFastingProtocol,
-        startFasting,
-        stopFasting,
-        simulateFastingHours,
-        addRecipeToJournal,
         weightHistory: state.weightHistory,
         addWeightEntry,
         removeWeightEntry,

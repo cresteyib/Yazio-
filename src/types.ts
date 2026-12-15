@@ -1,6 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 
-export type TabId = 'journal' | 'fasting' | 'recipes' | 'progress' | 'profile';
+export type TabId = 'journal' | 'nutrition' | 'progress' | 'profile';
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
@@ -49,7 +49,7 @@ export interface MealEntry {
   carbsPer100g: number;
   proteinPer100g: number;
   fatPer100g: number;
-  source?: 'database' | 'custom' | 'barcode' | 'ai' | 'recipe';
+  source?: 'database' | 'custom' | 'barcode' | 'ai' | 'menu' | 'optimizer';
 }
 
 export interface ActivityDefinition {
@@ -104,54 +104,24 @@ export interface NutritionGoals {
   fat: number;
 }
 
-export type FastingProtocolId = '16:8' | '18:6' | '20:4' | '14:10';
-
-export interface FastingProtocol {
-  id: FastingProtocolId;
-  label: string;
-  fastHours: number;
-  eatHours: number;
-  tagline: string;
-  difficulty: string;
+export interface CustomMacroTargets {
+  enabled: boolean;
+  protein: number;
+  carbs: number;
+  fat: number;
 }
 
-export interface FastingSessionRecord {
-  id: string;
-  protocol: FastingProtocolId;
-  startTime: number;
-  endTime: number;
-  durationHours: number;
-  completedTarget: boolean;
+export type MealMacroDistribution = Record<MealType, number>;
+
+export interface MealMacroTarget {
+  pct: number;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
 }
 
-export interface FastingState {
-  protocol: FastingProtocolId;
-  isActive: boolean;
-  startTime: number | null;
-  simulatedOffsetMs: number;
-  history: FastingSessionRecord[];
-}
-
-export type RecipeCategory = 'Petit-déj' | 'Déjeuner' | 'Dîner';
-
-export interface Recipe {
-  id: string;
-  title: string;
-  subtitle: string;
-  category: RecipeCategory;
-  highProtein: boolean;
-  prepMinutes: number;
-  emoji: string;
-  accentColor: 'emerald' | 'blue' | 'amber';
-  defaultMeal: MealType;
-  caloriesPerServing: number;
-  carbsPerServing: number;
-  proteinPerServing: number;
-  fatPerServing: number;
-  gramsPerServing: number;
-  ingredients: string[];
-  steps: string[];
-}
+export type MenuDietStyle = 'equilibre' | 'proteine' | 'vegetarien' | 'express';
 
 export interface WeightEntry {
   id: string;

@@ -239,12 +239,15 @@ export function ProgressTab() {
                 Poids (kg)
               </label>
               <input
-                type="number"
-                step="0.1"
-                min={30}
-                max={250}
+                type="text"
+                autoComplete="off"
                 value={newWeight}
-                onChange={(e) => setNewWeight(e.target.value)}
+                onChange={(e) => {
+                  const clean = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                  const dotIdx = clean.indexOf('.');
+                  setNewWeight(dotIdx === -1 ? clean : clean.slice(0, dotIdx + 1) + clean.slice(dotIdx + 1).replace(/\./g, ''));
+                }}
+                placeholder="64.2"
                 className="w-full px-3 py-2.5 rounded-xl text-sm font-bold tabular-nums outline-none"
                 style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
               />

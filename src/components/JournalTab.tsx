@@ -20,6 +20,7 @@ import {
   getShortDayFr,
   getWeekStrip,
   MEAL_META,
+  MEAL_ORDER,
   toDateKey,
 } from '../utils/nutrition';
 import { ActivityModal } from './ActivityModal';
@@ -28,13 +29,16 @@ import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { CalendarModal } from './CalendarModal';
 import { FoodModal } from './FoodModal';
 
-const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+interface JournalTabProps {
+  onOpenNutrition?: () => void;
+}
 
-export function JournalTab() {
+export function JournalTab({ onOpenNutrition }: JournalTabProps) {
   const {
     selectedDate,
     setSelectedDate,
     goals,
+    mealTargets,
     currentDayLog,
     removeMealEntry,
     setWaterGlasses,
@@ -249,36 +253,50 @@ export function JournalTab() {
         </div>
 
         {/* 3 Barres de macronutriments */}
-        <div className="grid grid-cols-3 gap-3 pt-4 border-t" style={{ borderColor: 'var(--border-color)' }}>
-          {[
-            { label: 'Glucides', value: totals.carbs, target: goals.carbs, color: 'var(--accent-blue)' },
-            { label: 'Protéines', value: totals.protein, target: goals.protein, color: 'var(--accent-emerald)' },
-            { label: 'Lipides', value: totals.fat, target: goals.fat, color: 'var(--accent-amber)' },
-          ].map((macro) => {
-            const pct = Math.min(100, Math.round((macro.value / Math.max(1, macro.target)) * 100));
-            return (
-              <div key={macro.label}>
-                <div className="flex items-center justify-between text-[11px] font-semibold mb-1.5">
-                  <span style={{ color: 'var(--text-secondary)' }}>{macro.label}</span>
-                </div>
-                <div
-                  className="h-2 rounded-full overflow-hidden mb-1.5"
-                  style={{ backgroundColor: 'var(--ring-track)' }}
-                >
+        <div className="pt-4 border-t" style={{ borderColor: 'var(--border-color)' }}>
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { label: 'Glucides', value: totals.carbs, target: goals.carbs, color: 'var(--accent-blue)' },
+              { label: 'Protéines', value: totals.protein, target: goals.protein, color: 'var(--accent-emerald)' },
+              { label: 'Lipides', value: totals.fat, target: goals.fat, color: 'var(--accent-amber)' },
+            ].map((macro) => {
+              const pct = Math.min(100, Math.round((macro.value / Math.max(1, macro.target)) * 100));
+              return (
+                <div key={macro.label}>
+                  <div className="flex items-center justify-between text-[11px] font-semibold mb-1.5">
+                    <span style={{ color: 'var(--text-secondary)' }}>{macro.label}</span>
+                  </div>
                   <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{ width: `${pct}%`, backgroundColor: macro.color }}
-                  />
+                    className="h-2 rounded-full overflow-hidden mb-1.5"
+                    style={{ backgroundColor: 'var(--ring-track)' }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{ width: `${pct}%`, backgroundColor: macro.color }}
+                    />
+                  </div>
+                  <div className="text-[11px] font-bold tabular-nums">
+                    {macro.value}{' '}
+                    <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
+                      / {macro.target} g
+                    </span>
+                  </div>
                 </div>
-                <div className="text-[11px] font-bold tabular-nums">
-                  {macro.value}{' '}
-                  <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
-                    / {macro.target} g
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
+          {onOpenNutrition && (
+            <button
+              type="button"
+              onClick={onOpenNutrition}
+              className="mt-3 w-full py-2 px-3 rounded-xl yazio-elevated flex items-center justify-between text-[11px] font-bold transition-transform active:scale-[0.99]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span>Personnaliser les macros & générer un menu</span>
+              <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--accent-emerald)' }} />
+            </button>
+          )}
         </div>
       </section>
 
@@ -328,7 +346,11 @@ export function JournalTab() {
         {MEAL_ORDER.map((mealType) => {
           const meta = MEAL_META[mealType];
           const entries = currentDayLog.meals[mealType];
-          const mealCalories = entries.reduce((sum, item) => sum + item.calories, 0);
+          const mealTarget = mealTargets[mealType];
+          const mealCalories = Math.round(entries.reduce((sum, item) => sum + item.calories, 0));
+          const mealProtein = Math.round(entries.reduce((sum, item) => sum + item.protein, 0));
+          const mealCarbs = Math.round(entries.reduce((sum, item) => sum + item.carbs, 0));
+          const mealFat = Math.round(entries.reduce((sum, item) => sum + item.fat, 0));
 
           return (
             <div key={mealType} className="yazio-card p-4">
@@ -342,7 +364,9 @@ export function JournalTab() {
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold truncate">{meta.label}</h3>
                     <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      {mealCalories > 0 ? `${mealCalories} kcal` : meta.recommendedRange}
+                      {mealCalories > 0
+                        ? `${mealCalories} / ${mealTarget.calories} kcal · ${mealTarget.pct}%`
+                        : `Cible : ${mealTarget.calories} kcal (${mealTarget.pct}%)`}
                     </p>
                   </div>
                 </div>
@@ -367,6 +391,27 @@ export function JournalTab() {
                     <Plus className="w-5 h-5" />
                   </button>
                 </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-2 text-[10px] font-bold tabular-nums">
+                <span
+                  className="px-2 py-0.5 rounded-full"
+                  style={{ backgroundColor: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+                >
+                  P {mealProtein}/{mealTarget.protein}g
+                </span>
+                <span
+                  className="px-2 py-0.5 rounded-full"
+                  style={{ backgroundColor: 'var(--accent-blue-soft)', color: 'var(--accent-blue)' }}
+                >
+                  G {mealCarbs}/{mealTarget.carbs}g
+                </span>
+                <span
+                  className="px-2 py-0.5 rounded-full"
+                  style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
+                >
+                  L {mealFat}/{mealTarget.fat}g
+                </span>
               </div>
 
               {entries.length > 0 && (

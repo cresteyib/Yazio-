@@ -1,4 +1,24 @@
-import type { ActivityLevel, FoodItem, MealEntry, MealType, NutritionGoals, UserProfile, WeightGoal } from '../types';
+import type {
+  ActivityLevel,
+  CustomMacroTargets,
+  FoodItem,
+  MealEntry,
+  MealMacroDistribution,
+  MealMacroTarget,
+  MealType,
+  NutritionGoals,
+  UserProfile,
+  WeightGoal,
+} from '../types';
+
+export const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+export const DEFAULT_MEAL_DISTRIBUTION: MealMacroDistribution = {
+  breakfast: 25,
+  lunch: 35,
+  dinner: 30,
+  snack: 10,
+};
 
 export const MEAL_META: Record<
   MealType,
@@ -83,6 +103,156 @@ export function calculateNutritionGoals(profile: UserProfile): NutritionGoals {
     protein: Math.round((calories * proteinRatio) / 4),
     fat: Math.round((calories * fatRatio) / 9),
   };
+}
+
+/**
+ * Résout les objectifs nutritionnels finaux : Mifflin-St Jeor ou objectifs personnalisés P/G/L
+ */
+export function resolveNutritionGoals(
+  profile: UserProfile,
+  customMacros?: CustomMacroTargets
+): NutritionGoals {
+  const base = calculateNutritionGoals(profile);
+  if (!customMacros?.enabled) {
+    return base;
+  }
+
+  const protein = Math.max(20, Math.min(450, Math.round(customMacros.protein)));
+  const carbs = Math.max(10, Math.min(700, Math.round(customMacros.carbs)));
+  const fat = Math.max(15, Math.min(250, Math.round(customMacros.fat)));
+  const calories = Math.round(protein * 4 + carbs * 4 + fat * 9);
+
+  return {
+    bmr: base.bmr,
+    tdee: base.tdee,
+    calories,
+    carbs,
+    protein,
+    fat,
+  };
+}
+
+/**
+ * Calcule la cible calorique et macro (P/G/L) pour chacun des 4 repas
+ */
+export function calculateMealTargets(
+  goals: NutritionGoals,
+  distribution: MealMacroDistribution
+): Record<MealType, MealMacroTarget> {
+  const rawTotal = MEAL_ORDER.reduce((sum, meal) => sum + Math.max(0, distribution[meal] ?? 0), 0);
+  const safeTotal = rawTotal > 0 ? rawTotal : 100;
+
+  const normalizedPct: Record<MealType, number> = {
+    breakfast: Math.round(((distribution.breakfast ?? 25) / safeTotal) * 100),
+    lunch: Math.round(((distribution.lunch ?? 35) / safeTotal) * 100),
+    dinner: Math.round(((distribution.dinner ?? 30) / safeTotal) * 100),
+    snack: Math.round(((distribution.snack ?? 10) / safeTotal) * 100),
+  };
+
+  // Trouver le repas principal pour absorber les restes d'arrondi
+  let primaryMeal: MealType = 'lunch';
+  let maxPct = -1;
+  for (const m of MEAL_ORDER) {
+    if (normalizedPct[m] > maxPct) {
+      maxPct = normalizedPct[m];
+      primaryMeal = m;
+    }
+  }
+
+  const pctSum = MEAL_ORDER.reduce((sum, m) => sum + normalizedPct[m], 0);
+  if (pctSum !== 100) {
+    normalizedPct[primaryMeal] += 100 - pctSum;
+  }
+
+  const result = {} as Record<MealType, MealMacroTarget>;
+  let sumCal = 0;
+  let sumProt = 0;
+  let sumCarbs = 0;
+  let sumFat = 0;
+
+  for (const meal of MEAL_ORDER) {
+    const pct = normalizedPct[meal];
+    const ratio = pct / 100;
+    const protein = pct === 0 ? 0 : Math.round(goals.protein * ratio);
+    const carbs = pct === 0 ? 0 : Math.round(goals.carbs * ratio);
+    const fat = pct === 0 ? 0 : Math.round(goals.fat * ratio);
+    const calories = pct === 0 ? 0 : Math.round(goals.calories * ratio);
+
+    result[meal] = { pct, calories, protein, carbs, fat };
+    sumCal += calories;
+    sumProt += protein;
+    sumCarbs += carbs;
+    sumFat += fat;
+  }
+
+  result[primaryMeal] = {
+    ...result[primaryMeal],
+    calories: Math.max(0, result[primaryMeal].calories + (goals.calories - sumCal)),
+    protein: Math.max(0, result[primaryMeal].protein + (goals.protein - sumProt)),
+    carbs: Math.max(0, result[primaryMeal].carbs + (goals.carbs - sumCarbs)),
+    fat: Math.max(0, result[primaryMeal].fat + (goals.fat - sumFat)),
+  };
+
+  return result;
+}
+
+/**
+ * Rééquilibre les 4 repas par pas de 5 % pour maintenir un total exact de 100 %
+ */
+export function rebalanceMealDistribution(
+  current: MealMacroDistribution,
+  changedMeal: MealType,
+  requestedPct: number
+): MealMacroDistribution {
+  const snapped = Math.round(requestedPct / 5) * 5;
+  const clampedTarget = Math.max(0, Math.min(70, snapped));
+  const next: MealMacroDistribution = { ...current, [changedMeal]: clampedTarget };
+  const others = MEAL_ORDER.filter((m) => m !== changedMeal);
+  const targetOtherSum = 100 - clampedTarget;
+  const origOtherSum = others.reduce((s, m) => s + Math.max(0, current[m] ?? 0), 0);
+
+  if (origOtherSum === 0) {
+    let rem = targetOtherSum;
+    for (const m of others) {
+      const share = Math.min(70, Math.floor(rem / 5 / Math.max(1, others.length)) * 5);
+      next[m] = share;
+      rem -= share;
+    }
+    for (const m of others) {
+      if (rem <= 0) break;
+      const add = Math.min(rem, 70 - next[m]);
+      next[m] += add;
+      rem -= add;
+    }
+    return next;
+  }
+
+  const rawValues = others.map((m) => {
+    const raw = (Math.max(0, current[m] ?? 0) / origOtherSum) * targetOtherSum;
+    const floored = Math.min(70, Math.floor(raw / 5) * 5);
+    return { meal: m, raw, floored, rem: raw - floored };
+  });
+
+  let assigned = rawValues.reduce((s, item) => s + item.floored, 0);
+  for (const item of rawValues) {
+    next[item.meal] = item.floored;
+  }
+
+  const byRemainder = [...rawValues].sort((a, b) => b.rem - a.rem);
+  while (assigned < targetOtherSum) {
+    let progressed = false;
+    for (const item of byRemainder) {
+      if (assigned >= targetOtherSum) break;
+      if (next[item.meal] + 5 <= 70) {
+        next[item.meal] += 5;
+        assigned += 5;
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+
+  return next;
 }
 
 export function computeMacrosForGrams(
