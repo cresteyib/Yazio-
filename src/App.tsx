@@ -47,7 +47,7 @@ export function App() {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img src="/favicon.svg" alt="Logo YAZIO" className="w-8 h-8 rounded-xl shrink-0" />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Logo YAZIO" className="w-8 h-8 rounded-xl shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-extrabold tracking-widest uppercase" style={{ color: 'var(--accent-emerald)' }}>

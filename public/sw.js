@@ -1,10 +1,10 @@
-const CACHE_NAME = 'yazio-pwa-v1';
+const CACHE_NAME = 'yazio-pwa-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(['/', '/manifest.json', '/icon-192.png', '/apple-touch-icon.png', '/favicon.svg']).catch(() => undefined)
+      cache.addAll(['./', './manifest.json', './icon-192.png', './apple-touch-icon.png', './favicon.svg']).catch(() => undefined)
     )
   );
 });
@@ -27,9 +27,9 @@ self.addEventListener('fetch', (event) => {
   // Ignorer HMR Vite, sources dev et API externes
   if (
     url.origin !== self.location.origin ||
-    url.pathname.startsWith('/@') ||
-    url.pathname.startsWith('/src/') ||
-    url.pathname.startsWith('/node_modules/')
+    url.pathname.includes('/@') ||
+    url.pathname.includes('/src/') ||
+    url.pathname.includes('/node_modules/')
   ) {
     return;
   }
