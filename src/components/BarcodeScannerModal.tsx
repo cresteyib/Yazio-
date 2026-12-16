@@ -2,6 +2,7 @@ import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
 import { Camera, ImagePlus, Keyboard, Loader2, QrCode, Search, ShieldCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FoodItem, MealType } from '../types';
+import { getStandardProductWeightGrams } from '../utils/aiMealParser';
 import { MEAL_META } from '../utils/nutrition';
 
 interface BarcodeScannerModalProps {
@@ -179,21 +180,41 @@ export function BarcodeScannerModal({
         const carbs100 = Math.round((Number(n.carbohydrates_100g) || 0) * 10) / 10;
         const protein100 = Math.round((Number(n.proteins_100g) || 0) * 10) / 10;
         const fat100 = Math.round((Number(n.fat_100g) || 0) * 10) / 10;
-        const parsedServing = Number(p.serving_quantity);
-        const defaultGrams = !Number.isNaN(parsedServing) && parsedServing >= 5 && parsedServing <= 500
-          ? Math.round(parsedServing)
-          : 100;
-
         const productName =
           p.product_name_fr?.trim() ||
           p.product_name?.trim() ||
           p.generic_name_fr?.trim() ||
           `Produit EAN ${cleanCode}`;
 
+        const parsedServing = Number(p.serving_quantity);
+        const servingSizeMatch = p.serving_size?.match(/(\d+(?:[.,]\d+)?)\s*(?:g|ml)\b/i);
+        const parsedServingSize = servingSizeMatch
+          ? parseFloat(servingSizeMatch[1].replace(',', '.'))
+          : NaN;
+        const stdWeight = getStandardProductWeightGrams(productName);
+        const defaultGrams =
+          !Number.isNaN(parsedServing) && parsedServing >= 5 && parsedServing <= 500
+            ? Math.round(parsedServing)
+            : !Number.isNaN(parsedServingSize) && parsedServingSize >= 5 && parsedServingSize <= 500
+            ? Math.round(parsedServingSize)
+            : stdWeight ?? 100;
+
+        const preservedBrand = p.brands
+          ? Array.from(
+              new Map(
+                p.brands
+                  .split(',')
+                  .map((b) => b.trim())
+                  .filter(Boolean)
+                  .map((b) => [b.toLowerCase(), b])
+              ).values()
+            ).join(', ')
+          : '';
+
         const scannedFood: FoodItem = {
           id: `off_${cleanCode}`,
           name: productName,
-          brand: p.brands?.split(',')[0]?.trim() || p.brands || undefined,
+          brand: preservedBrand || undefined,
           emoji: '🏷️',
           category: 'Scanné',
           caloriesPer100g: kcal100,

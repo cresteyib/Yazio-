@@ -133,6 +133,7 @@ export type NutritionUnit = 'g' | 'ml' | 'pièce';
 
 export interface ExtractedNutritionItem {
   aliment: string;
+  marque: string;
   quantité: number;
   unité: NutritionUnit;
 }

@@ -5,6 +5,8 @@ import type {
 } from '../types';
 import {
   extractNutritionItemsLocally,
+  getStandardProductWeightGrams,
+  isMeaningfulBrand,
   NUTRITION_EXTRACTION_SYSTEM_PROMPT,
   parseStrictNutritionJson,
   resolveExtractedItemsToIngredients,
@@ -241,7 +243,24 @@ interface OffSearchProduct {
   nutriments?: Record<string, unknown>;
 }
 
-async function lookupOpenFoodFactsByName(query: string): Promise<FoodItem | null> {
+function deduplicateBrands(rawBrands?: string): string | undefined {
+  if (!rawBrands) return undefined;
+  const deduped = Array.from(
+    new Map(
+      rawBrands
+        .split(',')
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .map((b) => [b.toLowerCase(), b])
+    ).values()
+  ).join(', ');
+  return deduped ? deduped.slice(0, 64) : undefined;
+}
+
+async function lookupOpenFoodFactsByName(
+  query: string,
+  preservedBrand?: string
+): Promise<FoodItem | null> {
   try {
     const url =
       `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}` +
@@ -261,21 +280,29 @@ async function lookupOpenFoodFactsByName(query: string): Promise<FoodItem | null
       const carbs = Math.max(0, Number(nutriments.carbohydrates_100g) || 0);
       const protein = Math.max(0, Number(nutriments.proteins_100g) || 0);
       const fat = Math.max(0, Number(nutriments.fat_100g) || 0);
-      const name = typeof p.product_name === 'string' && p.product_name.trim() ? p.product_name.trim() : query;
-      const rawBrands = typeof p.brands === 'string' ? p.brands.split(',')[0]?.trim() : '';
+      const name =
+        typeof p.product_name === 'string' && p.product_name.trim()
+          ? p.product_name.trim()
+          : query;
+      const offBrand = deduplicateBrands(typeof p.brands === 'string' ? p.brands : undefined);
+      const finalBrand =
+        preservedBrand && isMeaningfulBrand(preservedBrand)
+          ? preservedBrand.trim()
+          : offBrand;
+      const stdGrams = getStandardProductWeightGrams(name) ?? 100;
 
       return {
         id: `off-voice-${p.code || Date.now()}`,
         name: name.slice(0, 58),
-        brand: rawBrands ? rawBrands.slice(0, 36) : undefined,
+        brand: finalBrand,
         emoji: '🍽️',
         category: 'Scanné',
         caloriesPer100g: Math.round(kcal),
         carbsPer100g: Math.round(carbs * 10) / 10,
         proteinPer100g: Math.round(protein * 10) / 10,
         fatPer100g: Math.round(fat * 10) / 10,
-        defaultGrams: 100,
-        portionLabel: '100 g',
+        defaultGrams: stdGrams,
+        portionLabel: `${stdGrams} g`,
         barcode: typeof p.code === 'string' ? p.code : undefined,
       };
     }
@@ -303,21 +330,35 @@ export async function enrichEstimatedIngredientsFromOpenFoodFacts(
 
   const enrichedResults = await Promise.all(
     customIndices.map(async ({ item, idx }) => {
-      const query = item.extracted?.aliment || item.food.name;
-      const offFood = await lookupOpenFoodFactsByName(query);
-      return { idx, offFood };
+      const aliment = item.extracted?.aliment || item.food.name;
+      const dictatedBrand = isMeaningfulBrand(item.extracted?.marque)
+        ? item.extracted!.marque.trim()
+        : '';
+      const query = dictatedBrand ? `${aliment} ${dictatedBrand}` : aliment;
+      const offFood = await lookupOpenFoodFactsByName(query, dictatedBrand || undefined);
+      return { idx, offFood, dictatedBrand };
     })
   );
 
   let changed = false;
   const next = [...ingredients];
-  for (const { idx, offFood } of enrichedResults) {
+  for (const { idx, offFood, dictatedBrand } of enrichedResults) {
     if (!offFood) continue;
     changed = true;
+    const prevExtracted = next[idx].extracted;
+    const finalMarque = dictatedBrand || offFood.brand || '';
     next[idx] = {
       ...next[idx],
-      food: offFood,
+      food: dictatedBrand ? { ...offFood, brand: dictatedBrand } : offFood,
       confidence: 'exact',
+      extracted: prevExtracted
+        ? {
+            ...prevExtracted,
+            marque: isMeaningfulBrand(prevExtracted.marque)
+              ? prevExtracted.marque
+              : finalMarque,
+          }
+        : undefined,
     };
   }
 

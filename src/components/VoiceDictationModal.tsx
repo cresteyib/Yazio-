@@ -20,6 +20,8 @@ import type { AiParsedIngredient, ExtractedNutritionItem, MealType } from '../ty
 import {
   extractNutritionItemsLocally,
   formatStrictNutritionJson,
+  getStandardProductWeightGrams,
+  isMeaningfulBrand,
   NUTRITION_EXTRACTION_SYSTEM_PROMPT,
   resolveExtractedItemsToIngredients,
 } from '../utils/aiMealParser';
@@ -40,9 +42,9 @@ interface VoiceDictationModalProps {
 }
 
 const VOICE_EXAMPLES = [
-  '150g de poulet grillé 180g de riz basmati et un demi avocat',
-  "150g de skyr 50g de flocons d'avoine une banane et 250 ml de lait",
-  '2 œufs 2 tranches de pain complet et une cuillère à soupe d’huile d’olive',
+  '2 petits-suisses Gervais, 50g de flocons d’avoine Bjorg et 80g de myrtilles',
+  '150g de poulet grillé, 180g de riz basmati et un yaourt nature Danone',
+  '2 œufs, 2 tranches de pain complet et 250 ml de lait Lactel',
 ];
 
 function formatUnitQty(qty: number): string {
@@ -245,6 +247,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
     (item) =>
       item.extracted ?? {
         aliment: item.food.name,
+        marque: item.food.brand ?? '',
         quantité: item.grams,
         unité: 'g',
       }
@@ -615,6 +618,15 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                 const m = computeMacrosForGrams(item.food, item.grams);
                 const showUnitConversion =
                   item.extracted && item.extracted.unité !== 'g';
+                const displayBrand =
+                  item.extracted && isMeaningfulBrand(item.extracted.marque)
+                    ? item.extracted.marque
+                    : item.food.brand;
+                const stdGrams = item.extracted
+                  ? getStandardProductWeightGrams(
+                      `${item.extracted.aliment} ${displayBrand ?? ''}`
+                    )
+                  : null;
                 return (
                   <div
                     key={item.id}
@@ -624,15 +636,21 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                       <span className="text-xl shrink-0">{item.food.emoji}</span>
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate">{item.food.name}</div>
-                        {item.food.brand && (
-                          <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                            {item.food.brand}
+                        {displayBrand && (
+                          <div className="text-[10px] font-semibold truncate" style={{ color: 'var(--text-muted)' }}>
+                            {displayBrand}
                           </div>
                         )}
-                        {showUnitConversion && item.extracted && (
+                        {showUnitConversion && item.extracted ? (
                           <div className="text-[10px] font-semibold truncate tabular-nums" style={{ color: 'var(--accent-blue)' }}>
                             {formatExtractedBadge(item.extracted, item.grams)}
                           </div>
+                        ) : (
+                          stdGrams !== null && (
+                            <div className="text-[10px] font-medium truncate tabular-nums" style={{ color: 'var(--accent-blue)' }}>
+                              Poids standard : {stdGrams} g/unité
+                            </div>
+                          )
                         )}
                         <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
                           {m.calories} kcal · P {m.protein}g · G {m.carbs}g · L {m.fat}g
@@ -689,7 +707,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                 <div className="px-3 pb-3 space-y-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <div className="flex items-center justify-between pt-2">
                     <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      Clés strictes : aliment · quantité · unité
+                      Clés strictes : aliment · marque · quantité · unité
                     </span>
                     <button
                       type="button"

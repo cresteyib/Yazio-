@@ -142,7 +142,7 @@ function mergeScannedFoods(
   for (const food of candidates) {
     if (food.id.startsWith('ai-') || food.id.startsWith('ai_')) continue;
     if (baseIds.has(food.id) || customIds.has(food.id)) continue;
-    if (food.barcode || food.category === 'Scanné') {
+    if (food.barcode || food.category === 'Scanné' || food.id.startsWith('branded_')) {
       map.set(food.id, food);
       changed = true;
     }
