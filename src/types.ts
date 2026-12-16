@@ -136,3 +136,33 @@ export interface AiParsedIngredient {
   rawText: string;
   confidence: 'exact' | 'estimated';
 }
+
+export interface FoodUsageStat {
+  count: number;
+  lastUsedAt: number;
+  lastGrams: number;
+}
+
+export interface FrequentFoodItem {
+  food: FoodItem;
+  count: number;
+  preferredGrams: number;
+}
+
+export interface SuggestedBreakfastItem {
+  id: string;
+  food: FoodItem;
+  grams: number;
+  occurrences: number;
+}
+
+export interface BreakfastSuggestion {
+  items: SuggestedBreakfastItem[];
+  totalCalories: number;
+  totalProtein: number;
+  totalCarbs: number;
+  totalFat: number;
+  analyzedDaysCount: number;
+  habitLabel: string;
+}
+

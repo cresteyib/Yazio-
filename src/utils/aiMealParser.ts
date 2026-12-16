@@ -9,11 +9,42 @@ const NUMBER_WORDS: Record<string, number> = {
   quatre: 4,
   cinq: 5,
   six: 6,
+  sept: 7,
+  huit: 8,
+  neuf: 9,
+  dix: 10,
+  onze: 11,
+  douze: 12,
   demi: 0.5,
   'demi-': 0.5,
   moitie: 0.5,
   quart: 0.25,
 };
+
+const SPOKEN_GRAM_NUMBERS: Array<{ pattern: RegExp; value: number }> = [
+  { pattern: /\bquatre[\s-]vingts?\b/g, value: 80 },
+  { pattern: /\bsoixante[\s-]dix\b/g, value: 70 },
+  { pattern: /\btrois\s+cents?\b/g, value: 300 },
+  { pattern: /\bdeux\s+cent\s+cinquante\b/g, value: 250 },
+  { pattern: /\bdeux\s+cents?\b/g, value: 200 },
+  { pattern: /\bcent\s+cinquante\b/g, value: 150 },
+  { pattern: /\bcent\b/g, value: 100 },
+  { pattern: /\bsoixante\b/g, value: 60 },
+  { pattern: /\bcinquante\b/g, value: 50 },
+  { pattern: /\bquarante\b/g, value: 40 },
+  { pattern: /\btrente\b/g, value: 30 },
+  { pattern: /\bvingt[\s-]cinq\b/g, value: 25 },
+  { pattern: /\bvingt\b/g, value: 20 },
+  { pattern: /\bquinze\b/g, value: 15 },
+];
+
+function replaceSpokenGramNumbers(text: string): string {
+  let out = text;
+  for (const item of SPOKEN_GRAM_NUMBERS) {
+    out = out.replace(item.pattern, String(item.value));
+  }
+  return out;
+}
 
 const SYNONYM_TO_FOOD_ID: Array<{ terms: string[]; foodId: string; unitGrams?: number }> = [
   { terms: ['hachis parmentier', 'parmentier'], foodId: 'hachis-parmentier', unitGrams: 300 },
@@ -171,9 +202,9 @@ function findBestFoodMatch(
     }
   }
 
-  // 2. Correspondance directe dans la base complète (y compris aliments personnalisés)
+  // 2. Correspondance directe dans la base complète (y compris marques, aliments scannés et personnalisés)
   for (const food of allFoods) {
-    const foodNorm = normalizeText(food.name).replace(/['’]/g, ' ');
+    const foodNorm = normalizeText(`${food.name} ${food.brand ?? ''}`).replace(/['’]/g, ' ');
     const words = foodNorm.split(/\s+/).filter((w) => w.length >= 4);
     if (clauseNorm.includes(foodNorm) || words.some((w) => clauseNorm.includes(w))) {
       return {
@@ -199,50 +230,51 @@ function findBestFoodMatch(
 }
 
 function extractGramsFromClause(clauseNorm: string, unitGrams: number, defaultGrams: number): number {
+  const numericClause = replaceSpokenGramNumbers(clauseNorm);
+
   // Ex: "300g", "300 g", "250 ml", "1.5kg"
-  const kgMatch = clauseNorm.match(/(\d+(?:[.,]\d+)?)\s*kg\b/);
+  const kgMatch = numericClause.match(/(\d+(?:[.,]\d+)?)\s*kg\b/);
   if (kgMatch) {
     return Math.max(10, Math.round(parseFloat(kgMatch[1].replace(',', '.')) * 1000));
   }
 
-  const gramMatch = clauseNorm.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|grammes?|ml|cl)\b/);
+  const gramMatch = numericClause.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|grammes?|ml|cl)\b/);
   if (gramMatch) {
     const val = parseFloat(gramMatch[1].replace(',', '.'));
-    if (clauseNorm.includes('cl')) return Math.max(10, Math.round(val * 10));
+    if (numericClause.includes('cl')) return Math.max(10, Math.round(val * 10));
     return Math.max(5, Math.round(val));
   }
 
   // Ex: "2 tranches", "3 oeufs", "1/2 avocat"
-  if (/\b1\/2\b|\bdemi\b/.test(clauseNorm)) {
+  if (/\b1\/2\b|\bdemi\b/.test(numericClause)) {
     return Math.max(15, Math.round(unitGrams * 0.5));
   }
 
-  const numMatch = clauseNorm.match(/\b(\d+)\b/);
+  const numMatch = numericClause.match(/\b(\d+)\b/);
   if (numMatch) {
     const count = parseInt(numMatch[1], 10);
     if (count >= 1 && count <= 12) {
       return Math.round(unitGrams * count);
     }
     if (count > 12 && count <= 1500) {
-      // L'utilisateur a probablement saisi un grammage sans "g"
       return count;
     }
   }
 
   for (const [word, qty] of Object.entries(NUMBER_WORDS)) {
     const regex = new RegExp(`\\b${word}\\b`, 'i');
-    if (regex.test(clauseNorm)) {
+    if (regex.test(numericClause)) {
       return Math.max(10, Math.round(unitGrams * qty));
     }
   }
 
-  if (/\b(grand|grande|gros|grosse)\b/.test(clauseNorm)) {
+  if (/\b(grand|grande|gros|grosse|bol)\b/.test(numericClause)) {
     return Math.round(defaultGrams * 1.35);
   }
-  if (/\b(petit|petite)\b/.test(clauseNorm)) {
+  if (/\b(petit|petite)\b/.test(numericClause)) {
     return Math.round(defaultGrams * 0.7);
   }
-  if (/\b(poignee|cuillere)\b/.test(clauseNorm)) {
+  if (/\b(poignee|cuillere)\b/.test(numericClause)) {
     return Math.min(40, unitGrams);
   }
 
@@ -253,12 +285,14 @@ export function parseFrenchMealDescription(
   description: string,
   allFoods: FoodItem[]
 ): AiParsedIngredient[] {
-  const cleaned = description.trim();
+  const cleaned = description
+    .trim()
+    .replace(/^(?:bonjour|alors|ce midi|ce soir|ce matin|pour mon repas|j'ai mang[ée]|j’ai mang[ée]|j'ai pris|j’ai pris|je prends|je mange)\s+/i, '');
   if (!cleaned) return [];
 
-  // Découpage intelligent des clauses en français
+  // Découpage intelligent des clauses en français écrit ou dicté
   const segments = cleaned
-    .split(/(?:,|\+|;|\n|\bavec\b|\bet\b|\bplus\b)/gi)
+    .split(/(?:,|\+|;|\n|\bavec\b|\bet\b|\bplus\b|\bpuis\b|\bensuite\b|\baccompagn[ée]e?s?\s+de\b)/gi)
     .map((s) => s.trim())
     .filter((s) => s.length >= 2);
 

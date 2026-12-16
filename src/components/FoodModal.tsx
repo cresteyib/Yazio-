@@ -1,5 +1,5 @@
-import { ArrowLeft, Check, Plus, Search, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Check, Plus, Search, Sparkles, Star, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { FoodCategory, FoodItem, MealEntry, MealType } from '../types';
 import { computeMacrosForGrams, MEAL_META, normalizeText } from '../utils/nutrition';
@@ -12,8 +12,11 @@ interface FoodModalProps {
   onClose: () => void;
 }
 
-const CATEGORIES: Array<'Tout' | FoodCategory> = [
+type CategoryFilter = 'Tout' | 'Fréquents' | FoodCategory;
+
+const CATEGORIES: CategoryFilter[] = [
   'Tout',
+  'Fréquents',
   'Plats français',
   'Viandes & Poissons',
   'Féculents & Pains',
@@ -25,15 +28,50 @@ const CATEGORIES: Array<'Tout' | FoodCategory> = [
 
 const CUSTOM_EMOJIS = ['🍽️', '🥗', '🍲', '🥩', '🍗', '🐟', '🥐', '🥣', '🍓', '🧀', '🍫', '🥤'];
 
-export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, onClose }: FoodModalProps) {
-  const { allFoods, addCustomFood, addMealEntry, updateMealEntryGrams } = useYazio();
+function buildInitialPickedFood(
+  initialFood?: FoodItem | null,
+  editingEntry?: { mealType: MealType; entry: MealEntry } | null
+): FoodItem | null {
+  if (editingEntry) {
+    const e = editingEntry.entry;
+    return {
+      id: e.foodId,
+      name: e.name,
+      brand: e.brand,
+      emoji: e.emoji,
+      category: 'Plats français',
+      caloriesPer100g: e.caloriesPer100g,
+      carbsPer100g: e.carbsPer100g,
+      proteinPer100g: e.proteinPer100g,
+      fatPer100g: e.fatPer100g,
+      defaultGrams: e.grams,
+      portionLabel: `${e.grams} g`,
+    };
+  }
+  return initialFood ?? null;
+}
+
+function FoodModalContent({
+  initialMealType,
+  initialFood,
+  editingEntry,
+  onClose,
+}: Omit<FoodModalProps, 'isOpen'>) {
+  const { allFoods, frequentFoods, addCustomFood, addMealEntry, updateMealEntryGrams } = useYazio();
 
   const [mode, setMode] = useState<'search' | 'create'>('search');
   const [query, setQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<'Tout' | FoodCategory>('Tout');
-  const [targetMeal, setTargetMeal] = useState<MealType>(initialMealType);
-  const [pickedFood, setPickedFood] = useState<FoodItem | null>(initialFood ?? null);
-  const [grams, setGrams] = useState<number>(initialFood?.defaultGrams ?? 100);
+  const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('Tout');
+  const [targetMeal, setTargetMeal] = useState<MealType>(
+    editingEntry?.mealType ?? initialMealType
+  );
+  const [pickedFood, setPickedFood] = useState<FoodItem | null>(() =>
+    buildInitialPickedFood(initialFood, editingEntry)
+  );
+  const [grams, setGrams] = useState<number>(() =>
+    editingEntry ? editingEntry.entry.grams : initialFood?.defaultGrams || 100
+  );
+  const [gramsDraft, setGramsDraft] = useState<string | null>(null);
 
   // Formulaire "Créer un aliment"
   const [customName, setCustomName] = useState('');
@@ -46,38 +84,27 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
   const [customDefaultGrams, setCustomDefaultGrams] = useState('150');
   const [customError, setCustomError] = useState('');
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setTargetMeal(editingEntry?.mealType ?? initialMealType);
-    if (editingEntry) {
-      const e = editingEntry.entry;
-      setPickedFood({
-        id: e.foodId,
-        name: e.name,
-        brand: e.brand,
-        emoji: e.emoji,
-        category: 'Plats français',
-        caloriesPer100g: e.caloriesPer100g,
-        carbsPer100g: e.carbsPer100g,
-        proteinPer100g: e.proteinPer100g,
-        fatPer100g: e.fatPer100g,
-        defaultGrams: e.grams,
-        portionLabel: `${e.grams} g`,
-      });
-      setGrams(e.grams);
-    } else if (initialFood) {
-      setPickedFood(initialFood);
-      setGrams(initialFood.defaultGrams || 100);
-    } else {
-      setPickedFood(null);
-      setQuery('');
-      setMode('search');
-    }
-  }, [isOpen, initialMealType, initialFood, editingEntry]);
+  const freqMap = useMemo(
+    () => new Map(frequentFoods.map((f) => [f.food.id, f])),
+    [frequentFoods]
+  );
 
   const filteredFoods = useMemo(() => {
     const q = normalizeText(query);
-    return allFoods.filter((food) => {
+
+    if (selectedCategory === 'Fréquents') {
+      return frequentFoods
+        .filter(({ food }) => {
+          if (!q) return true;
+          const haystack = normalizeText(
+            `${food.name} ${food.brand ?? ''} ${food.category} ${(food.keywords ?? []).join(' ')}`
+          );
+          return haystack.includes(q);
+        })
+        .map((f) => f.food);
+    }
+
+    const list = allFoods.filter((food) => {
       if (selectedCategory !== 'Tout' && food.category !== selectedCategory) return false;
       if (!q) return true;
       const haystack = normalizeText(
@@ -85,13 +112,40 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
       );
       return haystack.includes(q);
     });
-  }, [allFoods, query, selectedCategory]);
 
-  if (!isOpen) return null;
+    if (!q && selectedCategory === 'Tout') return list;
 
-  const handleSelectFood = (food: FoodItem) => {
+    return [...list].sort((a, b) => {
+      const ca = freqMap.get(a.id)?.count ?? 0;
+      const cb = freqMap.get(b.id)?.count ?? 0;
+      return cb - ca;
+    });
+  }, [allFoods, frequentFoods, freqMap, query, selectedCategory]);
+
+  const handleSelectFood = (food: FoodItem, overrideGrams?: number) => {
     setPickedFood(food);
-    setGrams(food.defaultGrams);
+    setGrams(overrideGrams ?? freqMap.get(food.id)?.preferredGrams ?? food.defaultGrams);
+    setGramsDraft(null);
+  };
+
+  const handleGramsInputChange = (raw: string) => {
+    const clean = raw.replace(/[^0-9]/g, '');
+    setGramsDraft(clean);
+    if (!clean) return;
+    const val = parseInt(clean, 10);
+    if (!Number.isNaN(val) && val >= 1 && val <= 2500) {
+      setGrams(val);
+    }
+  };
+
+  const handleGramsInputBlur = () => {
+    if (gramsDraft !== null && gramsDraft !== '') {
+      const val = parseInt(gramsDraft, 10);
+      if (!Number.isNaN(val)) {
+        setGrams(Math.max(1, Math.min(2500, val)));
+      }
+    }
+    setGramsDraft(null);
   };
 
   const handleConfirmPortion = () => {
@@ -136,6 +190,7 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
     setCustomBrand('');
     setPickedFood(created);
     setGrams(defG);
+    setGramsDraft(null);
     setMode('search');
   };
 
@@ -215,11 +270,11 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                 )}
               </div>
               {pickedFood.brand && (
-                <p className="text-xs font-medium truncate" style={{ color: 'var(--text-secondary)' }}>
+                <p className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
                   {pickedFood.brand}
                 </p>
               )}
-              <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
                 Pour 100 g : {pickedFood.caloriesPer100g} kcal · G {pickedFood.carbsPer100g}g · P{' '}
                 {pickedFood.proteinPer100g}g · L {pickedFood.fatPer100g}g
               </p>
@@ -268,7 +323,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
             <div className="flex items-center gap-2 mb-3">
               <button
                 type="button"
-                onClick={() => setGrams((g) => Math.max(5, g - 10))}
+                onClick={() => {
+                  setGramsDraft(null);
+                  setGrams((g) => Math.max(5, g - 10));
+                }}
                 className="w-11 h-11 rounded-xl font-bold text-lg flex items-center justify-center"
                 style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
               >
@@ -276,11 +334,13 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
               </button>
               <div className="flex-1 relative">
                 <input
-                  type="number"
-                  min={1}
-                  max={2500}
-                  value={grams}
-                  onChange={(e) => setGrams(Math.max(1, Number(e.target.value) || 0))}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={gramsDraft ?? String(grams)}
+                  onChange={(e) => handleGramsInputChange(e.target.value)}
+                  onBlur={handleGramsInputBlur}
+                  aria-label="Quantité en grammes"
                   className="w-full h-11 text-center text-xl font-extrabold rounded-xl tabular-nums outline-none pr-7"
                   style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
                 />
@@ -293,7 +353,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
               </div>
               <button
                 type="button"
-                onClick={() => setGrams((g) => Math.min(2500, g + 10))}
+                onClick={() => {
+                  setGramsDraft(null);
+                  setGrams((g) => Math.min(2500, g + 10));
+                }}
                 className="w-11 h-11 rounded-xl font-bold text-lg flex items-center justify-center"
                 style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
               >
@@ -306,7 +369,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => setGrams(preset)}
+                  onClick={() => {
+                    setGramsDraft(null);
+                    setGrams(preset);
+                  }}
                   className="px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums transition-all"
                   style={{
                     backgroundColor: grams === preset ? 'var(--accent-blue)' : 'var(--bg-card)',
@@ -383,6 +449,8 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
     );
   }
 
+  const showFrequentSection = selectedCategory === 'Tout' && !query.trim() && frequentFoods.length > 0;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-xs"
@@ -399,7 +467,7 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
             <div>
               <h3 className="text-lg font-bold tracking-tight">Ajouter à {MEAL_META[targetMeal].label}</h3>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                {allFoods.length} aliments français & plats enregistrés
+                {allFoods.length} aliments & produits enregistrés
               </p>
             </div>
             <button
@@ -453,7 +521,7 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Rechercher : hachis parmentier, skyr, saumon..."
+                  placeholder="Rechercher : skyr, Danone, Bjorg, saumon..."
                   className="w-full bg-transparent text-sm outline-none"
                 />
                 {query && (
@@ -490,7 +558,83 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
             </div>
 
             {/* Liste */}
-            <div className="flex-1 overflow-y-auto px-4 pb-5 space-y-2">
+            <div className="flex-1 overflow-y-auto px-4 pb-5 space-y-3">
+              {/* Section Aliments fréquents prioritaire */}
+              {showFrequentSection && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--accent-amber)' }}>
+                      <Star className="w-3.5 h-3.5" /> Aliments fréquents
+                    </span>
+                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      Vos favoris enregistrés
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {frequentFoods.slice(0, 5).map(({ food, count, preferredGrams }) => {
+                      const prefMacros = computeMacrosForGrams(food, preferredGrams);
+                      return (
+                        <div
+                          key={`freq_${food.id}`}
+                          onClick={() => handleSelectFood(food, preferredGrams)}
+                          className="flex items-center justify-between gap-3 p-3 rounded-2xl cursor-pointer transition-transform active:scale-[0.99]"
+                          style={{
+                            backgroundColor: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-color)',
+                          }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="text-2xl shrink-0">{food.emoji}</span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-sm font-semibold truncate">{food.name}</span>
+                                <span
+                                  className="px-1.5 py-0.5 rounded-full text-[9px] font-bold tabular-nums shrink-0"
+                                  style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
+                                >
+                                  {count}×
+                                </span>
+                              </div>
+                              {food.brand && (
+                                <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                                  {food.brand}
+                                </div>
+                              )}
+                              <div className="text-xs truncate tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                                {preferredGrams} g · {prefMacros.calories} kcal · P {prefMacros.protein}g
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addMealEntry(
+                                targetMeal,
+                                food,
+                                preferredGrams,
+                                food.barcode ? 'barcode' : food.isCustom ? 'custom' : 'database'
+                              );
+                              onClose();
+                            }}
+                            aria-label={`Ajout rapide ${food.name}`}
+                            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white"
+                            style={{ backgroundColor: 'var(--accent-emerald)' }}
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-1 text-xs font-bold px-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    Tous les aliments
+                  </div>
+                </div>
+              )}
+
               {filteredFoods.length === 0 ? (
                 <div className="text-center py-10">
                   <p className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>
@@ -509,44 +653,63 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   </button>
                 </div>
               ) : (
-                filteredFoods.map((food) => {
-                  const defaultMacros = computeMacrosForGrams(food, food.defaultGrams);
-                  return (
-                    <div
-                      key={food.id}
-                      onClick={() => handleSelectFood(food)}
-                      className="flex items-center justify-between gap-3 p-3 rounded-2xl yazio-elevated cursor-pointer transition-transform active:scale-[0.99]"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="text-2xl shrink-0">{food.emoji}</span>
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">{food.name}</div>
-                          <div className="text-xs truncate tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                            {food.portionLabel} · {defaultMacros.calories} kcal · P {defaultMacros.protein}g
+                <div className="space-y-2">
+                  {filteredFoods.map((food) => {
+                    const freq = freqMap.get(food.id);
+                    const portionG = freq?.preferredGrams ?? food.defaultGrams;
+                    const defaultMacros = computeMacrosForGrams(food, portionG);
+                    return (
+                      <div
+                        key={food.id}
+                        onClick={() => handleSelectFood(food, portionG)}
+                        className="flex items-center justify-between gap-3 p-3 rounded-2xl yazio-elevated cursor-pointer transition-transform active:scale-[0.99]"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="text-2xl shrink-0">{food.emoji}</span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-semibold truncate">{food.name}</span>
+                              {freq && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded-full text-[9px] font-bold tabular-nums shrink-0"
+                                  style={{ backgroundColor: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+                                >
+                                  {freq.count}×
+                                </span>
+                              )}
+                            </div>
+                            {food.brand && (
+                              <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                                {food.brand}
+                              </div>
+                            )}
+                            <div className="text-xs truncate tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                              {freq ? `${portionG} g` : food.portionLabel} · {defaultMacros.calories} kcal · P {defaultMacros.protein}g
+                            </div>
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addMealEntry(
+                              targetMeal,
+                              food,
+                              portionG,
+                              food.barcode ? 'barcode' : food.isCustom ? 'custom' : 'database'
+                            );
+                            onClose();
+                          }}
+                          aria-label={`Ajout rapide ${food.name}`}
+                          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white"
+                          style={{ backgroundColor: 'var(--accent-emerald)' }}
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addMealEntry(
-                            targetMeal,
-                            food,
-                            food.defaultGrams,
-                            food.isCustom ? 'custom' : 'database'
-                          );
-                          onClose();
-                        }}
-                        aria-label={`Ajout rapide ${food.name}`}
-                        className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white"
-                        style={{ backgroundColor: 'var(--accent-emerald)' }}
-                      >
-                        <Plus className="w-4 h-4" />
-                      </button>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
@@ -618,11 +781,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   Calories / 100 g (kcal)
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  step="1"
+                  type="text"
+                  inputMode="numeric"
                   value={customKcal}
-                  onChange={(e) => setCustomKcal(e.target.value)}
+                  onChange={(e) => setCustomKcal(e.target.value.replace(/[^0-9.]/g, ''))}
                   className="w-full px-3 py-2.5 rounded-xl text-sm tabular-nums outline-none"
                   style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
                 />
@@ -632,11 +794,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   Portion type (g)
                 </label>
                 <input
-                  type="number"
-                  min={5}
-                  step="5"
+                  type="text"
+                  inputMode="numeric"
                   value={customDefaultGrams}
-                  onChange={(e) => setCustomDefaultGrams(e.target.value)}
+                  onChange={(e) => setCustomDefaultGrams(e.target.value.replace(/[^0-9]/g, ''))}
                   className="w-full px-3 py-2.5 rounded-xl text-sm tabular-nums outline-none"
                   style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
                 />
@@ -649,11 +810,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   Glucides (g)
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  step="0.1"
+                  type="text"
+                  inputMode="decimal"
                   value={customCarbs}
-                  onChange={(e) => setCustomCarbs(e.target.value)}
+                  onChange={(e) => setCustomCarbs(e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, ''))}
                   className="w-full px-3 py-2.5 rounded-xl text-sm tabular-nums outline-none"
                   style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
                 />
@@ -663,11 +823,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   Protéines (g)
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  step="0.1"
+                  type="text"
+                  inputMode="decimal"
                   value={customProtein}
-                  onChange={(e) => setCustomProtein(e.target.value)}
+                  onChange={(e) => setCustomProtein(e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, ''))}
                   className="w-full px-3 py-2.5 rounded-xl text-sm tabular-nums outline-none"
                   style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
                 />
@@ -677,11 +836,10 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
                   Lipides (g)
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  step="0.1"
+                  type="text"
+                  inputMode="decimal"
                   value={customFat}
-                  onChange={(e) => setCustomFat(e.target.value)}
+                  onChange={(e) => setCustomFat(e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, ''))}
                   className="w-full px-3 py-2.5 rounded-xl text-sm tabular-nums outline-none"
                   style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
                 />
@@ -699,5 +857,26 @@ export function FoodModal({ isOpen, initialMealType, initialFood, editingEntry, 
         )}
       </div>
     </div>
+  );
+}
+
+export function FoodModal({
+  isOpen,
+  initialMealType,
+  initialFood,
+  editingEntry,
+  onClose,
+}: FoodModalProps) {
+  if (!isOpen) return null;
+  const modalKey = `${initialMealType}-${initialFood?.id ?? 'none'}-${editingEntry?.entry.id ?? 'new'}`;
+
+  return (
+    <FoodModalContent
+      key={modalKey}
+      initialMealType={initialMealType}
+      initialFood={initialFood}
+      editingEntry={editingEntry}
+      onClose={onClose}
+    />
   );
 }

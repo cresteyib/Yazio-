@@ -1,6 +1,8 @@
-import { Camera, Check, ImagePlus, Loader2, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Camera, Check, ImagePlus, Loader2, Mic, MicOff, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import type { AiParsedIngredient, MealType } from '../types';
 import {
   analyzeMealPhotoContext,
@@ -21,7 +23,7 @@ const EXAMPLE_PROMPTS = [
   "150g de skyr, 50g de flocons d'avoine et une banane",
 ];
 
-export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalProps) {
+function AiMealModalContent({ initialMealType, onClose }: Omit<AiMealModalProps, 'isOpen'>) {
   const { allFoods, addBatchMealEntries } = useYazio();
   const [inputMode, setInputMode] = useState<'text' | 'photo'>('text');
   const [description, setDescription] = useState('');
@@ -31,9 +33,24 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisSummary, setAnalysisSummary] = useState('');
   const [parsedItems, setParsedItems] = useState<AiParsedIngredient[]>([]);
+  const [gramDrafts, setGramDrafts] = useState<Record<string, string>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  if (!isOpen) return null;
+  const {
+    isSupported: speechSupported,
+    isListening,
+    interimTranscript,
+    error: speechError,
+    clearError: clearSpeechError,
+    startListening,
+    stopListening,
+    abortListening,
+  } = useSpeechRecognition();
+
+  const handleClose = () => {
+    abortListening();
+    onClose();
+  };
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -48,29 +65,79 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
     reader.readAsDataURL(file);
   };
 
-  const handleAnalyze = (overrideText?: string) => {
+  const runAnalysis = (overrideText?: string, viaVoice: boolean = false) => {
     const textToUse = overrideText ?? description;
     if (inputMode === 'text' && !textToUse.trim()) return;
     if (inputMode === 'photo' && !photoPreview && !textToUse.trim()) return;
 
     setAnalyzing(true);
     window.setTimeout(() => {
-      if (inputMode === 'photo') {
+      if (inputMode === 'photo' && !viaVoice) {
         const res = analyzeMealPhotoContext(photoFileName, textToUse, allFoods);
         setAnalysisSummary(res.summary);
         setParsedItems(res.ingredients);
       } else {
         const items = parseFrenchMealDescription(textToUse, allFoods);
-        setAnalysisSummary(`${items.length} ingrédient${items.length > 1 ? 's' : ''} détecté${items.length > 1 ? 's' : ''}`);
+        const prefix = viaVoice ? 'Dictée vocale · ' : '';
+        setAnalysisSummary(
+          `${prefix}${items.length} ingrédient${items.length > 1 ? 's' : ''} détecté${items.length > 1 ? 's' : ''}`
+        );
         setParsedItems(items);
       }
+      setGramDrafts({});
       setAnalyzing(false);
-    }, 450);
+    }, viaVoice ? 260 : 420);
+  };
+
+  const handleToggleVoice = () => {
+    if (isListening) {
+      stopListening();
+      return;
+    }
+
+    clearSpeechError();
+    if (inputMode !== 'text') setInputMode('text');
+
+    startListening({
+      initialText: '',
+      onTranscript: (liveText) => {
+        setDescription(liveText);
+      },
+      onComplete: (finalText) => {
+        setDescription(finalText);
+        runAnalysis(finalText, true);
+      },
+    });
   };
 
   const updateIngredientGrams = (id: string, grams: number) => {
-    const safe = Math.max(5, Math.round(grams));
+    const safe = Math.max(5, Math.min(2000, Math.round(grams)));
     setParsedItems((prev) => prev.map((item) => (item.id === id ? { ...item, grams: safe } : item)));
+  };
+
+  const handleGramDraftChange = (id: string, raw: string) => {
+    const clean = raw.replace(/[^0-9]/g, '');
+    setGramDrafts((prev) => ({ ...prev, [id]: clean }));
+    if (!clean) return;
+    const val = parseInt(clean, 10);
+    if (!Number.isNaN(val) && val >= 5 && val <= 2000) {
+      updateIngredientGrams(id, val);
+    }
+  };
+
+  const handleGramDraftBlur = (id: string) => {
+    const raw = gramDrafts[id];
+    if (raw !== undefined && raw !== '') {
+      const val = parseInt(raw, 10);
+      if (!Number.isNaN(val)) {
+        updateIngredientGrams(id, val);
+      }
+    }
+    setGramDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const removeIngredient = (id: string) => {
@@ -100,17 +167,13 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
         source: 'ai',
       }))
     );
-    setDescription('');
-    setPhotoPreview(null);
-    setPhotoFileName('');
-    setParsedItems([]);
-    onClose();
+    handleClose();
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
         className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
@@ -128,13 +191,13 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
             <div>
               <h3 className="text-base font-bold tracking-tight">Assistant Repas IA</h3>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                Décomposez un repas par texte ou photo
+                Dictez, écrivez ou photographiez votre repas
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Fermer l’assistant IA"
             className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated"
           >
@@ -142,7 +205,7 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
           </button>
         </div>
 
-        {/* Mode Texte / Photo */}
+        {/* Mode Texte & Voix / Photo */}
         <div className="grid grid-cols-2 p-1 rounded-2xl yazio-elevated mb-4">
           <button
             type="button"
@@ -154,7 +217,7 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
             }}
           >
             <Wand2 className="w-3.5 h-3.5" />
-            Description texte
+            Voix & Texte
           </button>
           <button
             type="button"
@@ -223,7 +286,7 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
                     type="button"
                     onClick={() => {
                       setDescription(preset.description);
-                      handleAnalyze(preset.description);
+                      runAnalysis(preset.description);
                     }}
                     className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold yazio-elevated flex items-center gap-1"
                   >
@@ -236,21 +299,94 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
           </div>
         )}
 
-        {/* Champ description naturelle */}
-        <div className="mb-3">
-          <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-            {inputMode === 'photo'
-              ? 'Précision facultative sur le plat photographié'
-              : 'Décrivez votre repas en français'}
-          </label>
-          <textarea
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Ex : 300g de hachis parmentier, une salade verte et une pomme"
-            className="w-full p-3.5 rounded-2xl text-sm outline-none resize-none"
-            style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
-          />
+        {/* Champ description naturelle + Bouton dictée vocale (Web Speech API) */}
+        <div className="mb-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              {inputMode === 'photo'
+                ? 'Précision facultative sur le plat photographié'
+                : 'Décrivez ou dictez votre repas en français'}
+            </label>
+
+            {inputMode === 'text' && (
+              <button
+                type="button"
+                onClick={handleToggleVoice}
+                aria-label={isListening ? 'Arrêter la dictée vocale' : 'Dicter mon repas au microphone'}
+                className="px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-transform active:scale-95"
+                style={{
+                  backgroundColor: isListening ? 'var(--accent-danger)' : 'var(--accent-emerald-soft)',
+                  color: isListening ? '#FFFFFF' : 'var(--accent-emerald)',
+                }}
+              >
+                {isListening ? (
+                  <>
+                    <motion.span
+                      className="w-2 h-2 rounded-full bg-white"
+                      animate={{ scale: [1, 1.45, 1], opacity: [1, 0.5, 1] }}
+                      transition={{ duration: 0.9, repeat: Infinity }}
+                    />
+                    <MicOff className="w-3.5 h-3.5" />
+                    <span>Arrêter</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3.5 h-3.5" />
+                    <span>Dicter (micro)</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div className="relative">
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Ex : 150g de poulet grillé, 180g de riz basmati et un demi avocat"
+              className="w-full p-3.5 rounded-2xl text-sm outline-none resize-none"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                border: isListening
+                  ? '1.5px solid var(--accent-emerald)'
+                  : '1px solid var(--border-subtle)',
+              }}
+            />
+            {isListening && (
+              <div
+                className="mt-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-2"
+                style={{ backgroundColor: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+              >
+                <motion.span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--accent-emerald)' }}
+                  animate={{ scale: [1, 1.5, 1] }}
+                  transition={{ duration: 0.8, repeat: Infinity }}
+                />
+                <span className="truncate">
+                  {interimTranscript
+                    ? `Écoute : « ${interimTranscript} »`
+                    : 'Parlez maintenant (ex : 150 g de skyr, 50 g de flocons d’avoine)...'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {!speechSupported && inputMode === 'text' && (
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              La dictée vocale Web Speech n’est pas disponible sur ce navigateur (saisie texte active).
+            </p>
+          )}
+
+          {speechError && (
+            <div
+              className="p-2.5 rounded-xl text-[11px] font-semibold"
+              style={{ backgroundColor: 'var(--accent-danger-soft)', color: 'var(--accent-danger)' }}
+            >
+              {speechError}
+            </div>
+          )}
         </div>
 
         {/* Exemples rapides en mode texte */}
@@ -266,7 +402,7 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
                   type="button"
                   onClick={() => {
                     setDescription(ex);
-                    handleAnalyze(ex);
+                    runAnalysis(ex);
                   }}
                   className="text-left px-3 py-2 rounded-xl text-xs yazio-elevated transition-transform active:scale-[0.99]"
                   style={{ color: 'var(--text-secondary)' }}
@@ -280,7 +416,7 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
 
         <button
           type="button"
-          onClick={() => handleAnalyze()}
+          onClick={() => runAnalysis()}
           disabled={analyzing || (inputMode === 'text' ? !description.trim() : !photoPreview && !description.trim())}
           className="w-full py-3 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-45 transition-all mb-4"
           style={{ backgroundColor: 'var(--accent-blue)' }}
@@ -330,6 +466,11 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
                       <span className="text-xl shrink-0">{item.food.emoji}</span>
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate">{item.food.name}</div>
+                        {item.food.brand && (
+                          <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                            {item.food.brand}
+                          </div>
+                        )}
                         <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
                           {m.calories} kcal · G {m.carbs}g · P {m.protein}g · L {m.fat}g
                         </div>
@@ -338,11 +479,13 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <input
-                        type="number"
-                        min={5}
-                        max={2000}
-                        value={item.grams}
-                        onChange={(e) => updateIngredientGrams(item.id, Number(e.target.value) || 5)}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={gramDrafts[item.id] ?? String(item.grams)}
+                        onChange={(e) => handleGramDraftChange(item.id, e.target.value)}
+                        onBlur={() => handleGramDraftBlur(item.id)}
+                        aria-label={`Grammes pour ${item.food.name}`}
                         className="w-14 text-right text-xs font-bold rounded-lg px-1.5 py-1 tabular-nums outline-none"
                         style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
                       />
@@ -393,5 +536,16 @@ export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalPro
         )}
       </div>
     </div>
+  );
+}
+
+export function AiMealModal({ isOpen, initialMealType, onClose }: AiMealModalProps) {
+  if (!isOpen) return null;
+  return (
+    <AiMealModalContent
+      key={initialMealType}
+      initialMealType={initialMealType}
+      onClose={onClose}
+    />
   );
 }

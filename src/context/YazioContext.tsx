@@ -2,9 +2,12 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { FRENCH_FOODS_DB } from '../data/foods';
 import type {
   ActivityEntry,
+  BreakfastSuggestion,
   CustomMacroTargets,
   DayLog,
   FoodItem,
+  FoodUsageStat,
+  FrequentFoodItem,
   MealEntry,
   MealMacroDistribution,
   MealMacroTarget,
@@ -14,6 +17,7 @@ import type {
   UserProfile,
   WeightEntry,
 } from '../types';
+import { analyzeBreakfastHabits, getFrequentFoods } from '../utils/habitAnalyzer';
 import {
   addDays,
   calculateMealTargets,
@@ -34,6 +38,8 @@ interface PersistedState {
   customMacros: CustomMacroTargets;
   mealDistribution: MealMacroDistribution;
   customFoods: FoodItem[];
+  scannedFoods: FoodItem[];
+  foodUsage: Record<string, FoodUsageStat>;
   days: Record<string, DayLog>;
   weightHistory: WeightEntry[];
 }
@@ -60,6 +66,8 @@ interface YazioContextValue {
   mealTargets: Record<MealType, MealMacroTarget>;
   allFoods: FoodItem[];
   customFoods: FoodItem[];
+  frequentFoods: FrequentFoodItem[];
+  breakfastSuggestion: BreakfastSuggestion | null;
   addCustomFood: (food: Omit<FoodItem, 'id' | 'isCustom'>) => FoodItem;
   currentDayLog: DayLog;
   getDayLog: (dateKey: string) => DayLog;
@@ -103,9 +111,50 @@ function makeEmptyDay(date: string, waterGoalGlasses: number): DayLog {
   };
 }
 
+function recordFoodUsage(
+  prevUsage: Record<string, FoodUsageStat>,
+  items: Array<{ foodId: string; grams: number }>,
+  timestamp: number = Date.now()
+): Record<string, FoodUsageStat> {
+  const next = { ...prevUsage };
+  for (const item of items) {
+    const existing = next[item.foodId];
+    next[item.foodId] = {
+      count: (existing?.count ?? 0) + 1,
+      lastUsedAt: timestamp,
+      lastGrams: Math.max(5, Math.round(item.grams)),
+    };
+  }
+  return next;
+}
+
+function mergeScannedFoods(
+  prevScanned: FoodItem[],
+  customFoods: FoodItem[],
+  candidates: FoodItem[]
+): FoodItem[] {
+  const baseIds = new Set(FRENCH_FOODS_DB.map((f) => f.id));
+  const customIds = new Set(customFoods.map((f) => f.id));
+  const map = new Map(prevScanned.map((f) => [f.id, f]));
+
+  let changed = false;
+  for (const food of candidates) {
+    if (food.id.startsWith('ai-') || food.id.startsWith('ai_')) continue;
+    if (baseIds.has(food.id) || customIds.has(food.id)) continue;
+    if (food.barcode || food.category === 'Scanné') {
+      map.set(food.id, food);
+      changed = true;
+    }
+  }
+
+  return changed ? Array.from(map.values()) : prevScanned;
+}
+
 function buildInitialState(): PersistedState {
   const today = toDateKey();
   const yesterday = addDays(today, -1);
+  const twoDaysAgo = addDays(today, -2);
+  const threeDaysAgo = addDays(today, -3);
 
   const findFood = (id: string) => FRENCH_FOODS_DB.find((f) => f.id === id) ?? FRENCH_FOODS_DB[0];
 
@@ -127,16 +176,12 @@ function buildInitialState(): PersistedState {
   const todayLog: DayLog = {
     date: today,
     meals: {
-      breakfast: [
-        createMealEntryFromFood(findFood('skyr-nature'), 150, 'database'),
-        createMealEntryFromFood(findFood('flocons-avoine'), 45, 'database'),
-        createMealEntryFromFood(findFood('myrtilles'), 70, 'database'),
-      ],
+      breakfast: [],
       lunch: [],
       dinner: [],
       snack: [],
     },
-    waterGlasses: 3,
+    waterGlasses: 2,
     waterGoalGlasses,
     activities: [],
   };
@@ -145,9 +190,9 @@ function buildInitialState(): PersistedState {
     date: yesterday,
     meals: {
       breakfast: [
-        createMealEntryFromFood(findFood('pain-complet'), 70, 'database'),
-        createMealEntryFromFood(findFood('oeuf-entier'), 120, 'database'),
-        createMealEntryFromFood(findFood('avocat'), 65, 'database'),
+        createMealEntryFromFood(findFood('skyr-nature'), 160, 'database'),
+        createMealEntryFromFood(findFood('flocons-avoine'), 45, 'database'),
+        createMealEntryFromFood(findFood('myrtilles'), 75, 'database'),
       ],
       lunch: [
         createMealEntryFromFood(findFood('poulet-grille'), 150, 'database'),
@@ -178,6 +223,65 @@ function buildInitialState(): PersistedState {
     ],
   };
 
+  const twoDaysAgoLog: DayLog = {
+    date: twoDaysAgo,
+    meals: {
+      breakfast: [
+        createMealEntryFromFood(findFood('skyr-nature'), 150, 'database'),
+        createMealEntryFromFood(findFood('flocons-avoine'), 50, 'database'),
+        createMealEntryFromFood(findFood('banane'), 110, 'database'),
+      ],
+      lunch: [
+        createMealEntryFromFood(findFood('poulet-grille'), 150, 'database'),
+        createMealEntryFromFood(findFood('quinoa-cuit'), 160, 'database'),
+      ],
+      dinner: [
+        createMealEntryFromFood(findFood('cabillaud'), 160, 'database'),
+        createMealEntryFromFood(findFood('brocolis'), 180, 'database'),
+      ],
+      snack: [createMealEntryFromFood(findFood('skyr-nature'), 150, 'database')],
+    },
+    waterGlasses: 6,
+    waterGoalGlasses,
+    activities: [],
+  };
+
+  const threeDaysAgoLog: DayLog = {
+    date: threeDaysAgo,
+    meals: {
+      breakfast: [
+        createMealEntryFromFood(findFood('skyr-nature'), 170, 'database'),
+        createMealEntryFromFood(findFood('flocons-avoine'), 40, 'database'),
+        createMealEntryFromFood(findFood('myrtilles'), 85, 'database'),
+      ],
+      lunch: [],
+      dinner: [],
+      snack: [],
+    },
+    waterGlasses: 5,
+    waterGoalGlasses,
+    activities: [],
+  };
+
+  const seededDays: Record<string, DayLog> = {
+    [threeDaysAgo]: threeDaysAgoLog,
+    [twoDaysAgo]: twoDaysAgoLog,
+    [yesterday]: yesterdayLog,
+    [today]: todayLog,
+  };
+
+  let initialUsage: Record<string, FoodUsageStat> = {};
+  for (const day of [threeDaysAgoLog, twoDaysAgoLog, yesterdayLog]) {
+    const dayTs = new Date(`${day.date}T12:00:00`).getTime();
+    const items: Array<{ foodId: string; grams: number }> = [];
+    for (const mealType of MEAL_ORDER) {
+      for (const entry of day.meals[mealType]) {
+        items.push({ foodId: entry.foodId, grams: entry.grams });
+      }
+    }
+    initialUsage = recordFoodUsage(initialUsage, items, dayTs);
+  }
+
   const weightHistory: WeightEntry[] = [
     { id: 'w1', date: addDays(today, -28), weightKg: 66.8 },
     { id: 'w2', date: addDays(today, -21), weightKg: 66.1 },
@@ -197,12 +301,35 @@ function buildInitialState(): PersistedState {
     },
     mealDistribution: { ...DEFAULT_MEAL_DISTRIBUTION },
     customFoods: [],
-    days: {
-      [yesterday]: yesterdayLog,
-      [today]: todayLog,
-    },
+    scannedFoods: [],
+    foodUsage: initialUsage,
+    days: seededDays,
     weightHistory,
   };
+}
+
+function hydrateDayEntriesBrands(days: Record<string, DayLog>): Record<string, DayLog> {
+  const brandById = new Map<string, string>();
+  for (const food of FRENCH_FOODS_DB) {
+    if (food.brand) brandById.set(food.id, food.brand);
+  }
+
+  const nextDays: Record<string, DayLog> = {};
+  for (const [dateKey, day] of Object.entries(days)) {
+    const updatedMeals = {} as Record<MealType, MealEntry[]>;
+    for (const mealType of MEAL_ORDER) {
+      updatedMeals[mealType] = (day.meals?.[mealType] ?? []).map((entry) => {
+        if (entry.brand) return entry;
+        const knownBrand = brandById.get(entry.foodId);
+        return knownBrand ? { ...entry, brand: knownBrand } : entry;
+      });
+    }
+    nextDays[dateKey] = {
+      ...day,
+      meals: updatedMeals,
+    };
+  }
+  return nextDays;
 }
 
 function loadInitialState(): PersistedState {
@@ -241,7 +368,9 @@ function loadInitialState(): PersistedState {
       customMacros,
       mealDistribution,
       customFoods: Array.isArray(parsed.customFoods) ? parsed.customFoods : [],
-      days: parsed.days,
+      scannedFoods: Array.isArray(parsed.scannedFoods) ? parsed.scannedFoods : [],
+      foodUsage: parsed.foodUsage && typeof parsed.foodUsage === 'object' ? parsed.foodUsage : {},
+      days: hydrateDayEntriesBrands(parsed.days),
       weightHistory: Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [],
     };
   } catch {
@@ -307,7 +436,27 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
     [goals, state.mealDistribution]
   );
 
-  const allFoods = useMemo(() => [...state.customFoods, ...FRENCH_FOODS_DB], [state.customFoods]);
+  const allFoods = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: FoodItem[] = [];
+    for (const food of [...state.customFoods, ...state.scannedFoods, ...FRENCH_FOODS_DB]) {
+      if (seen.has(food.id)) continue;
+      seen.add(food.id);
+      combined.push(food);
+    }
+    return combined;
+  }, [state.customFoods, state.scannedFoods]);
+
+  const frequentFoods = useMemo(
+    () => getFrequentFoods(allFoods, state.days, state.foodUsage, 10),
+    [allFoods, state.days, state.foodUsage]
+  );
+
+  const breakfastSuggestion = useMemo(
+    () => analyzeBreakfastHabits(state.days, selectedDate, allFoods),
+    [state.days, selectedDate, allFoods]
+  );
+
   const waterGoalGlasses = Math.max(4, Math.round((state.profile.waterGoalLiters * 1000) / 250));
 
   const getDayLog = (dateKey: string): DayLog => {
@@ -392,6 +541,8 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
       const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
       return {
         ...prev,
+        scannedFoods: mergeScannedFoods(prev.scannedFoods, prev.customFoods, [food]),
+        foodUsage: recordFoodUsage(prev.foodUsage, [{ foodId: food.id, grams: entry.grams }]),
         days: {
           ...prev.days,
           [selectedDate]: {
@@ -419,6 +570,15 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
       const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
       return {
         ...prev,
+        scannedFoods: mergeScannedFoods(
+          prev.scannedFoods,
+          prev.customFoods,
+          items.map((i) => i.food)
+        ),
+        foodUsage: recordFoodUsage(
+          prev.foodUsage,
+          entries.map((e) => ({ foodId: e.foodId, grams: e.grams }))
+        ),
         days: {
           ...prev.days,
           [selectedDate]: {
@@ -450,6 +610,15 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
       const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
       return {
         ...prev,
+        scannedFoods: mergeScannedFoods(
+          prev.scannedFoods,
+          prev.customFoods,
+          items.map((i) => i.food)
+        ),
+        foodUsage: recordFoodUsage(
+          prev.foodUsage,
+          entries.map((e) => ({ foodId: e.foodId, grams: e.grams }))
+        ),
         days: {
           ...prev.days,
           [selectedDate]: {
@@ -469,11 +638,15 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
   const applyFullDayMenu = (menuMeals: Record<MealType, Array<{ food: FoodItem; grams: number }>>) => {
     let totalCalories = 0;
     const builtMeals = {} as Record<MealType, MealEntry[]>;
+    const allItems: FoodItem[] = [];
+    const usageItems: Array<{ foodId: string; grams: number }> = [];
 
     for (const mealType of MEAL_ORDER) {
       const entries = (menuMeals[mealType] ?? []).map((item) => {
         const entry = createMealEntryFromFood(item.food, item.grams, 'menu');
         totalCalories += entry.calories;
+        allItems.push(item.food);
+        usageItems.push({ foodId: entry.foodId, grams: entry.grams });
         return entry;
       });
       builtMeals[mealType] = entries;
@@ -483,6 +656,8 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
       const prevDay = prev.days[selectedDate] ?? makeEmptyDay(selectedDate, waterGoalGlasses);
       return {
         ...prev,
+        scannedFoods: mergeScannedFoods(prev.scannedFoods, prev.customFoods, allItems),
+        foodUsage: recordFoodUsage(prev.foodUsage, usageItems),
         days: {
           ...prev.days,
           [selectedDate]: {
@@ -654,6 +829,8 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         mealTargets,
         allFoods,
         customFoods: state.customFoods,
+        frequentFoods,
+        breakfastSuggestion,
         addCustomFood,
         currentDayLog,
         getDayLog,

@@ -150,6 +150,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'steak-hache-5',
     name: 'Steak haché 5% MG',
+    brand: 'Charal',
     emoji: '🥩',
     category: 'Viandes & Poissons',
     caloriesPer100g: 137,
@@ -163,6 +164,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'jambon-blanc',
     name: 'Jambon blanc sans couenne (-25% sel)',
+    brand: 'Fleury Michon',
     emoji: '🍖',
     category: 'Viandes & Poissons',
     caloriesPer100g: 108,
@@ -176,6 +178,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'thon-naturel',
     name: 'Thon au naturel égoutté',
+    brand: 'Petit Navire',
     emoji: '🐟',
     category: 'Viandes & Poissons',
     caloriesPer100g: 116,
@@ -215,6 +218,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'tofu-ferme',
     name: 'Tofu ferme nature bio',
+    brand: 'Soy',
     emoji: '🧈',
     category: 'Viandes & Poissons',
     caloriesPer100g: 128,
@@ -362,6 +366,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'skyr-nature',
     name: 'Skyr nature 0% MG',
+    brand: 'Danone',
     emoji: '🥛',
     category: 'Produits laitiers',
     caloriesPer100g: 62,
@@ -370,11 +375,12 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 0.2,
     defaultGrams: 150,
     portionLabel: '1 pot (150 g)',
-    keywords: ['skyr', 'yaourt', 'proteine', 'islandais'],
+    keywords: ['skyr', 'yaourt', 'proteine', 'islandais', 'danone'],
   },
   {
     id: 'fromage-blanc',
     name: 'Fromage blanc 3% MG',
+    brand: 'Yoplait',
     emoji: '🥣',
     category: 'Produits laitiers',
     caloriesPer100g: 75,
@@ -383,11 +389,12 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 3.1,
     defaultGrams: 150,
     portionLabel: '1 bol (150 g)',
-    keywords: ['fromage blanc', 'faisselle'],
+    keywords: ['fromage blanc', 'faisselle', 'yoplait'],
   },
   {
     id: 'yaourt-grec',
     name: 'Yaourt grec nature',
+    brand: 'Mavrommatis',
     emoji: '🥛',
     category: 'Produits laitiers',
     caloriesPer100g: 115,
@@ -401,6 +408,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'comte-aop',
     name: 'Comté AOP affiné',
+    brand: 'Juraflore AOP',
     emoji: '🧀',
     category: 'Produits laitiers',
     caloriesPer100g: 409,
@@ -414,6 +422,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'camembert',
     name: 'Camembert de Normandie',
+    brand: 'Président',
     emoji: '🧀',
     category: 'Produits laitiers',
     caloriesPer100g: 292,
@@ -422,11 +431,12 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 23.0,
     defaultGrams: 35,
     portionLabel: '1/8 camembert (35 g)',
-    keywords: ['camembert', 'brie', 'fromage'],
+    keywords: ['camembert', 'brie', 'fromage', 'president'],
   },
   {
     id: 'lait-demi-ecreme',
     name: 'Lait demi-écrémé',
+    brand: 'Lactel',
     emoji: '🥛',
     category: 'Produits laitiers',
     caloriesPer100g: 46,
@@ -435,11 +445,12 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 1.5,
     defaultGrams: 250,
     portionLabel: '1 grand verre (250 ml)',
-    keywords: ['lait', 'cafe au lait'],
+    keywords: ['lait', 'cafe au lait', 'lactel'],
   },
   {
     id: 'mozzarella',
     name: 'Mozzarella di bufala',
+    brand: 'Galbani',
     emoji: '🧀',
     category: 'Produits laitiers',
     caloriesPer100g: 254,
@@ -448,7 +459,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 19.5,
     defaultGrams: 60,
     portionLabel: '1/2 boule (60 g)',
-    keywords: ['mozzarella', 'burrata', 'fromage'],
+    keywords: ['mozzarella', 'burrata', 'fromage', 'galbani'],
   },
 
   // Fruits & Légumes
@@ -574,6 +585,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'flocons-avoine',
     name: "Flocons d'avoine complets",
+    brand: 'Bjorg',
     emoji: '🌾',
     category: 'Petit-déj & Collations',
     caloriesPer100g: 372,
@@ -582,7 +594,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 7.0,
     defaultGrams: 50,
     portionLabel: '1 bol (50 g)',
-    keywords: ['avoine', 'flocons', 'porridge', 'muesli'],
+    keywords: ['avoine', 'flocons', 'porridge', 'muesli', 'bjorg'],
   },
   {
     id: 'croissant-beurre',
@@ -613,6 +625,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'beurre-cacahuete',
     name: 'Purée de cacahuètes 100%',
+    brand: 'Jean Hervé',
     emoji: '🥜',
     category: 'Petit-déj & Collations',
     caloriesPer100g: 588,
@@ -621,11 +634,12 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 50.0,
     defaultGrams: 20,
     portionLabel: '1 c. à soupe (20 g)',
-    keywords: ['cacahuete', 'peanut butter', 'beurre de cacahuete'],
+    keywords: ['cacahuete', 'peanut butter', 'beurre de cacahuete', 'jean herve'],
   },
   {
     id: 'chocolat-noir-70',
     name: 'Chocolat noir 70% cacao',
+    brand: 'Lindt Excellence',
     emoji: '🍫',
     category: 'Petit-déj & Collations',
     caloriesPer100g: 566,
@@ -634,11 +648,12 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 42.0,
     defaultGrams: 20,
     portionLabel: '2 carrés (20 g)',
-    keywords: ['chocolat', 'chocolat noir'],
+    keywords: ['chocolat', 'chocolat noir', 'lindt'],
   },
   {
     id: 'miel-fleurs',
     name: 'Miel de fleurs français',
+    brand: 'Famille Mary',
     emoji: '🍯',
     category: 'Petit-déj & Collations',
     caloriesPer100g: 304,
@@ -654,6 +669,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
   {
     id: 'huile-olive',
     name: "Huile d'olive vierge extra",
+    brand: 'Puget',
     emoji: '🫒',
     category: 'Matières grasses',
     caloriesPer100g: 884,
@@ -662,7 +678,7 @@ export const FRENCH_FOODS_DB: FoodItem[] = [
     fatPer100g: 100.0,
     defaultGrams: 10,
     portionLabel: '1 c. à soupe (10 g)',
-    keywords: ['huile', 'olive', 'vinaigrette'],
+    keywords: ['huile', 'olive', 'vinaigrette', 'puget'],
   },
   {
     id: 'beurre-doux',

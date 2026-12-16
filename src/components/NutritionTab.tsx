@@ -740,6 +740,11 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
                                 <span className="font-semibold truncate block">
                                   {sug.food.emoji} {sug.food.name}
                                 </span>
+                                {sug.food.brand && (
+                                  <span className="text-[10px] font-medium truncate block" style={{ color: 'var(--text-muted)' }}>
+                                    {sug.food.brand}
+                                  </span>
+                                )}
                                 <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                                   {sug.reason} · P {sug.protein}g · G {sug.carbs}g · L {sug.fat}g
                                 </span>
@@ -961,10 +966,17 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
 
                         <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                           {plan.items.map((item) => (
-                            <div key={item.food.id} className="flex items-center justify-between text-xs">
-                              <span className="truncate pr-2">
-                                {item.food.emoji} {item.food.name}
-                              </span>
+                            <div key={item.food.id} className="flex items-center justify-between gap-2 text-xs">
+                              <div className="min-w-0 pr-2">
+                                <span className="truncate block">
+                                  {item.food.emoji} {item.food.name}
+                                </span>
+                                {item.food.brand && (
+                                  <span className="text-[10px] font-medium truncate block" style={{ color: 'var(--text-muted)' }}>
+                                    {item.food.brand}
+                                  </span>
+                                )}
+                              </div>
                               <span className="font-bold tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
                                 {item.grams} g · {item.calories} kcal
                               </span>

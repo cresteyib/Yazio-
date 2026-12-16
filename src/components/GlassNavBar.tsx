@@ -18,7 +18,7 @@ export function GlassNavBar({ activeTab, onSelectTab }: GlassNavBarProps) {
   return (
     <nav
       aria-label="Navigation principale"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[430px] px-3.5 pb-[max(12px,env(safe-area-inset-bottom))] pointer-events-none"
+      className="fixed bottom-0 inset-x-0 mx-auto z-40 w-full max-w-[430px] px-3.5 pb-[max(12px,env(safe-area-inset-bottom))] pointer-events-none"
     >
       <div className="apple-glass-dock pointer-events-auto rounded-[28px] p-1.5">
         <LayoutGroup id="apple-glass-nav">

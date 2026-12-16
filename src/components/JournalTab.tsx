@@ -1,9 +1,12 @@
 import {
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Coffee,
   Droplets,
   Dumbbell,
+  Edit3,
   Flame,
   Plus,
   QrCode,
@@ -26,6 +29,7 @@ import {
 import { ActivityModal } from './ActivityModal';
 import { AiMealModal } from './AiMealModal';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { BreakfastSuggestionModal } from './BreakfastSuggestionModal';
 import { CalendarModal } from './CalendarModal';
 import { FoodModal } from './FoodModal';
 
@@ -39,13 +43,16 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
     setSelectedDate,
     goals,
     mealTargets,
+    breakfastSuggestion,
     currentDayLog,
+    addBatchMealEntries,
     removeMealEntry,
     setWaterGlasses,
     removeActivity,
   } = useYazio();
 
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [breakfastModalOpen, setBreakfastModalOpen] = useState(false);
   const [foodModalState, setFoodModalState] = useState<{
     open: boolean;
     mealType: MealType;
@@ -316,7 +323,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
           <div className="min-w-0">
             <div className="text-xs font-bold leading-tight">Assistant IA</div>
             <div className="text-[11px] leading-tight mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Photo ou texte
+              Voix, photo ou texte
             </div>
           </div>
         </button>
@@ -340,6 +347,88 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
           </div>
         </button>
       </section>
+
+      {/* Proposition intelligente de petit-déjeuner basée sur les habitudes */}
+      {breakfastSuggestion && currentDayLog.meals.breakfast.length === 0 && (
+        <section
+          role="button"
+          tabIndex={0}
+          onClick={() => setBreakfastModalOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setBreakfastModalOpen(true);
+            }
+          }}
+          className="yazio-card p-4 space-y-3 cursor-pointer transition-transform active:scale-[0.99]"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
+              >
+                <Coffee className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold truncate">Proposition de petit-déjeuner</h3>
+                <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  {breakfastSuggestion.habitLabel}
+                </p>
+              </div>
+            </div>
+
+            <span className="text-xs font-extrabold tabular-nums shrink-0" style={{ color: 'var(--accent-emerald)' }}>
+              {breakfastSuggestion.totalCalories} kcal
+            </span>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            {breakfastSuggestion.items.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-base shrink-0">{item.food.emoji}</span>
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">{item.food.name}</div>
+                    {item.food.brand && (
+                      <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                        {item.food.brand}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                  {item.grams} g
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+              <Edit3 className="w-3 h-3" /> Touchez pour ajuster avant validation
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                addBatchMealEntries(
+                  'breakfast',
+                  breakfastSuggestion.items.map((it) => ({
+                    food: it.food,
+                    grams: it.grams,
+                    source: 'database',
+                  }))
+                );
+              }}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold text-white flex items-center gap-1 shrink-0 transition-transform active:scale-95"
+              style={{ backgroundColor: 'var(--accent-emerald)' }}
+            >
+              <Check className="w-3.5 h-3.5" /> Ajouter en 1 clic
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* 4 Sections de repas */}
       <section className="space-y-3">
@@ -426,6 +515,11 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
                         <span className="text-lg shrink-0">{entry.emoji}</span>
                         <div className="min-w-0">
                           <div className="text-xs font-semibold truncate">{entry.name}</div>
+                          {entry.brand && (
+                            <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                              {entry.brand}
+                            </div>
+                          )}
                           <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                             {entry.grams} g · P {entry.protein}g · G {entry.carbs}g · L {entry.fat}g
                           </div>
@@ -616,6 +710,11 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
         onClose={() => setAiModalState((prev) => ({ ...prev, open: false }))}
       />
       <ActivityModal isOpen={activityModalOpen} onClose={() => setActivityModalOpen(false)} />
+      <BreakfastSuggestionModal
+        isOpen={breakfastModalOpen}
+        suggestion={breakfastSuggestion}
+        onClose={() => setBreakfastModalOpen(false)}
+      />
     </div>
   );
 }
