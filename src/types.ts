@@ -129,12 +129,21 @@ export interface WeightEntry {
   weightKg: number;
 }
 
+export type NutritionUnit = 'g' | 'ml' | 'pièce';
+
+export interface ExtractedNutritionItem {
+  aliment: string;
+  quantité: number;
+  unité: NutritionUnit;
+}
+
 export interface AiParsedIngredient {
   id: string;
   food: FoodItem;
   grams: number;
   rawText: string;
   confidence: 'exact' | 'estimated';
+  extracted?: ExtractedNutritionItem;
 }
 
 export interface FoodUsageStat {

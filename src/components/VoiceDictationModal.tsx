@@ -1,11 +1,37 @@
 import { motion } from 'framer-motion';
-import { Check, Mic, MicOff, ShieldCheck, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Copy,
+  Loader2,
+  Mic,
+  MicOff,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useRef, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
-import type { AiParsedIngredient, MealType } from '../types';
-import { parseFrenchMealDescription } from '../utils/aiMealParser';
+import type { AiParsedIngredient, ExtractedNutritionItem, MealType } from '../types';
+import {
+  extractNutritionItemsLocally,
+  formatStrictNutritionJson,
+  NUTRITION_EXTRACTION_SYSTEM_PROMPT,
+  resolveExtractedItemsToIngredients,
+} from '../utils/aiMealParser';
 import { computeMacrosForGrams, MEAL_META } from '../utils/nutrition';
+import {
+  enrichEstimatedIngredientsFromOpenFoodFacts,
+  extractMealWithConfiguredEngine,
+  loadVoiceExtractorConfig,
+  saveVoiceExtractorConfig,
+  type VoiceExtractorConfig,
+  type VoiceExtractorProvider,
+} from '../utils/voiceExtractionApi';
 
 interface VoiceDictationModalProps {
   isOpen: boolean;
@@ -14,10 +40,20 @@ interface VoiceDictationModalProps {
 }
 
 const VOICE_EXAMPLES = [
-  '150g de poulet grillé, 180g de riz basmati et un demi avocat',
-  "150g de skyr, 50g de flocons d'avoine et une banane",
-  '300g de hachis parmentier, une salade verte et une pomme',
+  '150g de poulet grillé 180g de riz basmati et un demi avocat',
+  "150g de skyr 50g de flocons d'avoine une banane et 250 ml de lait",
+  '2 œufs 2 tranches de pain complet et une cuillère à soupe d’huile d’olive',
 ];
+
+function formatUnitQty(qty: number): string {
+  return Number.isInteger(qty) ? String(qty) : String(qty).replace('.', ',');
+}
+
+function formatExtractedBadge(item: ExtractedNutritionItem, grams: number): string {
+  const unitLabel =
+    item.unité === 'pièce' && item.quantité > 1 ? 'pièces' : item.unité;
+  return `${formatUnitQty(item.quantité)} ${unitLabel} → ${grams} g`;
+}
 
 function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictationModalProps, 'isOpen'>) {
   const { allFoods, addBatchMealEntries } = useYazio();
@@ -25,6 +61,16 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
   const [targetMeal, setTargetMeal] = useState<MealType>(initialMealType);
   const [parsedItems, setParsedItems] = useState<AiParsedIngredient[]>([]);
   const [gramDrafts, setGramDrafts] = useState<Record<string, string>>({});
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [extractNotice, setExtractNotice] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showJson, setShowJson] = useState(false);
+  const [copiedJson, setCopiedJson] = useState(false);
+  const [extractorConfig, setExtractorConfig] = useState<VoiceExtractorConfig>(() =>
+    loadVoiceExtractorConfig()
+  );
+
+  const requestSeqRef = useRef(0);
 
   const {
     isSupported,
@@ -38,18 +84,67 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
     cancelListening,
   } = useSpeechRecognition();
 
-  const decomposeTranscript = (text: string) => {
+  const applyLocalExtraction = (text: string) => {
     const clean = text.trim();
     if (!clean) {
       setParsedItems([]);
+      setGramDrafts({});
       return;
     }
-    const items = parseFrenchMealDescription(clean, allFoods);
+    const extracted = extractNutritionItemsLocally(clean, allFoods);
+    const items = resolveExtractedItemsToIngredients(extracted, allFoods);
     setParsedItems(items);
     setGramDrafts({});
   };
 
+  const runDeepExtraction = async (text: string) => {
+    const clean = text.trim();
+    if (!clean) {
+      requestSeqRef.current += 1;
+      setParsedItems([]);
+      setGramDrafts({});
+      setIsExtracting(false);
+      setExtractNotice(null);
+      return;
+    }
+
+    const reqId = ++requestSeqRef.current;
+    applyLocalExtraction(clean);
+    setExtractNotice(null);
+
+    const needsAsync =
+      (extractorConfig.provider !== 'local' && extractorConfig.apiKey.trim().length > 0) ||
+      extractNutritionItemsLocally(clean, allFoods).some((it) => {
+        const resolved = resolveExtractedItemsToIngredients([it], allFoods);
+        return resolved[0]?.food.id.startsWith('ai-custom-');
+      });
+
+    if (!needsAsync) {
+      setIsExtracting(false);
+      return;
+    }
+
+    setIsExtracting(true);
+    try {
+      const res = await extractMealWithConfiguredEngine(clean, allFoods, extractorConfig);
+      if (requestSeqRef.current !== reqId) return;
+
+      setParsedItems(res.ingredients);
+      setGramDrafts({});
+      setExtractNotice(res.fallbackNotice ?? null);
+
+      const enriched = await enrichEstimatedIngredientsFromOpenFoodFacts(res.ingredients);
+      if (requestSeqRef.current !== reqId) return;
+      setParsedItems(enriched);
+    } finally {
+      if (requestSeqRef.current === reqId) {
+        setIsExtracting(false);
+      }
+    }
+  };
+
   const handleClose = () => {
+    requestSeqRef.current += 1;
     cancelListening();
     onClose();
   };
@@ -61,27 +156,60 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
     }
 
     clearError();
+    setExtractNotice(null);
     startListening({
       initialText: '',
       onTranscript: (liveText) => {
+        requestSeqRef.current += 1;
+        setIsExtracting(false);
         setTranscript(liveText);
-        decomposeTranscript(liveText);
+        applyLocalExtraction(liveText);
       },
       onComplete: (finalText) => {
         setTranscript(finalText);
-        decomposeTranscript(finalText);
+        void runDeepExtraction(finalText);
       },
     });
   };
 
   const handleTextChange = (nextText: string) => {
+    requestSeqRef.current += 1;
+    setIsExtracting(false);
+    setExtractNotice(null);
     setTranscript(nextText);
-    decomposeTranscript(nextText);
+    applyLocalExtraction(nextText);
+  };
+
+  const handleUpdateConfig = (patch: Partial<VoiceExtractorConfig>) => {
+    setExtractorConfig((prev) => {
+      const next: VoiceExtractorConfig = { ...prev, ...patch };
+      if (patch.provider && patch.provider !== prev.provider) {
+        if (patch.provider === 'gemini' && (!prev.model || prev.model === 'gpt-4o-mini')) {
+          next.model = 'gemini-2.5-flash';
+        } else if (
+          patch.provider === 'openai_compatible' &&
+          (!prev.model || prev.model === 'gemini-2.5-flash')
+        ) {
+          next.model = 'gpt-4o-mini';
+        }
+      }
+      saveVoiceExtractorConfig(next);
+      return next;
+    });
   };
 
   const updateIngredientGrams = (id: string, grams: number) => {
     const safe = Math.max(5, Math.min(2000, Math.round(grams)));
-    setParsedItems((prev) => prev.map((item) => (item.id === id ? { ...item, grams: safe } : item)));
+    setParsedItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextExtracted =
+          item.extracted && item.extracted.unité === 'g'
+            ? { ...item.extracted, quantité: safe }
+            : item.extracted;
+        return { ...item, grams: safe, extracted: nextExtracted };
+      })
+    );
   };
 
   const handleGramDraftChange = (id: string, raw: string) => {
@@ -111,6 +239,26 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
 
   const removeIngredient = (id: string) => {
     setParsedItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const strictJsonItems: ExtractedNutritionItem[] = parsedItems.map(
+    (item) =>
+      item.extracted ?? {
+        aliment: item.food.name,
+        quantité: item.grams,
+        unité: 'g',
+      }
+  );
+  const strictJsonText = formatStrictNutritionJson(strictJsonItems);
+
+  const handleCopyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(strictJsonText);
+      setCopiedJson(true);
+      setTimeout(() => setCopiedJson(false), 1800);
+    } catch {
+      // Presse-papiers indisponible
+    }
   };
 
   const totals = parsedItems.reduce(
@@ -150,30 +298,155 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
         onClick={(e) => e.stopPropagation()}
       >
         {/* En-tête */}
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between mb-4 gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center"
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
               style={{ backgroundColor: 'var(--accent-blue-soft)', color: 'var(--accent-blue)' }}
             >
               <Mic className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-base font-bold tracking-tight">Dictée vocale</h3>
-              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                Dictez vos aliments, les macros se calculent en direct
+              <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                Extraction structurée en temps réel (g, ml, pièce)
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Fermer la dictée vocale"
-            className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSettings((v) => !v)}
+              aria-label="Configurer l'extraction JSON"
+              className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated"
+              style={{
+                color:
+                  showSettings || extractorConfig.provider !== 'local'
+                    ? 'var(--accent-emerald)'
+                    : 'var(--text-secondary)',
+              }}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Fermer la dictée vocale"
+              className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        {/* Configuration optionnelle du moteur d'extraction JSON */}
+        {showSettings && (
+          <div
+            className="p-3.5 rounded-2xl yazio-elevated mb-4 space-y-2.5 text-xs"
+            style={{ border: '1px solid var(--border-color)' }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-bold">Moteur d’extraction JSON</span>
+              <span className="text-[10px] font-semibold" style={{ color: 'var(--accent-emerald)' }}>
+                Schéma strict
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'local', label: 'Local (sans clé)' },
+                  { id: 'gemini', label: 'Gemini API' },
+                  { id: 'openai_compatible', label: 'OpenAI / Groq' },
+                ] as Array<{ id: VoiceExtractorProvider; label: string }>
+              ).map((opt) => {
+                const active = extractorConfig.provider === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleUpdateConfig({ provider: opt.id })}
+                    className="py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-emerald)' : 'var(--bg-card)',
+                      color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {extractorConfig.provider !== 'local' && (
+              <div className="space-y-2 pt-1">
+                <div>
+                  <label className="text-[10px] font-semibold block mb-1" style={{ color: 'var(--text-muted)' }}>
+                    Clé API (stockée uniquement dans votre navigateur)
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={extractorConfig.apiKey}
+                    onChange={(e) => handleUpdateConfig({ apiKey: e.target.value })}
+                    placeholder={
+                      extractorConfig.provider === 'gemini' ? 'AIza...' : 'sk-... / gsk_...'
+                    }
+                    className="w-full px-3 py-2 rounded-xl text-xs outline-none"
+                    style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+
+                <div className={extractorConfig.provider === 'openai_compatible' ? 'grid grid-cols-2 gap-2' : ''}>
+                  <div>
+                    <label className="text-[10px] font-semibold block mb-1" style={{ color: 'var(--text-muted)' }}>
+                      Modèle
+                    </label>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={extractorConfig.model}
+                      onChange={(e) => handleUpdateConfig({ model: e.target.value })}
+                      placeholder={
+                        extractorConfig.provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl text-xs outline-none"
+                      style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
+                    />
+                  </div>
+
+                  {extractorConfig.provider === 'openai_compatible' && (
+                    <div>
+                      <label className="text-[10px] font-semibold block mb-1" style={{ color: 'var(--text-muted)' }}>
+                        Endpoint
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={extractorConfig.endpoint}
+                        onChange={(e) => handleUpdateConfig({ endpoint: e.target.value })}
+                        placeholder="https://api.openai.com/v1/chat/completions"
+                        className="w-full px-2.5 py-1.5 rounded-xl text-xs outline-none"
+                        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <details className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              <summary className="cursor-pointer font-semibold">Voir le prompt système intégré</summary>
+              <pre
+                className="mt-1.5 p-2 rounded-xl whitespace-pre-wrap leading-relaxed"
+                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}
+              >
+                {NUTRITION_EXTRACTION_SYSTEM_PROMPT}
+              </pre>
+            </details>
+          </div>
+        )}
 
         {/* Bouton principal microphone */}
         <div className="p-4 rounded-2xl yazio-elevated mb-4 text-center space-y-3">
@@ -209,7 +482,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
             <p className="text-xs font-semibold" style={{ color: 'var(--accent-emerald)' }}>
               {interimTranscript
                 ? `En écoute : « ${interimTranscript} »`
-                : 'Parlez naturellement (ex : 150 g de poulet, 180 g de riz)...'}
+                : 'Parlez naturellement (ex : 150 g de poulet, 2 œufs, 250 ml de lait)...'}
             </p>
           )}
 
@@ -237,15 +510,23 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
         </div>
 
         {/* Transcription / édition directe */}
-        <div className="mb-3">
-          <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-            Transcription du repas
-          </label>
+        <div className="mb-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              Transcription du repas
+            </label>
+            {isExtracting && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: 'var(--accent-emerald)' }}>
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Extraction…
+              </span>
+            )}
+          </div>
           <textarea
             rows={3}
             value={transcript}
             onChange={(e) => handleTextChange(e.target.value)}
-            placeholder="Ex : 150g de poulet grillé, 180g de riz basmati et un demi avocat"
+            placeholder="Ex : 150g de poulet grillé 180g de riz basmati et un demi avocat"
             className="w-full p-3.5 rounded-2xl text-sm outline-none resize-none"
             style={{
               backgroundColor: 'var(--bg-elevated)',
@@ -254,6 +535,25 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                 : '1px solid var(--border-subtle)',
             }}
           />
+
+          {transcript.trim().length > 0 && !isListening && (
+            <button
+              type="button"
+              onClick={() => void runDeepExtraction(transcript)}
+              disabled={isExtracting}
+              className="w-full py-2 rounded-xl text-xs font-bold yazio-elevated flex items-center justify-center gap-1.5 transition-transform active:scale-[0.99] disabled:opacity-60"
+              style={{ color: 'var(--accent-emerald)' }}
+            >
+              {isExtracting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Analyser la dictée</span>
+            </button>
+          )}
+
+          {extractNotice && (
+            <p className="text-[11px] font-medium" style={{ color: 'var(--accent-amber)' }}>
+              {extractNotice}
+            </p>
+          )}
         </div>
 
         {/* Exemples rapides */}
@@ -267,7 +567,10 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                 <button
                   key={ex}
                   type="button"
-                  onClick={() => handleTextChange(ex)}
+                  onClick={() => {
+                    setTranscript(ex);
+                    void runDeepExtraction(ex);
+                  }}
                   className="text-left px-3 py-2 rounded-xl text-xs yazio-elevated transition-transform active:scale-[0.99]"
                   style={{ color: 'var(--text-secondary)' }}
                 >
@@ -283,7 +586,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
           <div className="pt-4 border-t space-y-3" style={{ borderColor: 'var(--border-color)' }}>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold" style={{ color: 'var(--accent-emerald)' }}>
-                ✓ {parsedItems.length} aliment{parsedItems.length > 1 ? 's' : ''} reconnu{parsedItems.length > 1 ? 's' : ''}
+                ✓ {parsedItems.length} aliment{parsedItems.length > 1 ? 's' : ''} extrait{parsedItems.length > 1 ? 's' : ''}
               </span>
               <span className="text-sm font-extrabold tabular-nums">Total : {totals.calories} kcal</span>
             </div>
@@ -310,6 +613,8 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
             <div className="space-y-2">
               {parsedItems.map((item) => {
                 const m = computeMacrosForGrams(item.food, item.grams);
+                const showUnitConversion =
+                  item.extracted && item.extracted.unité !== 'g';
                 return (
                   <div
                     key={item.id}
@@ -322,6 +627,11 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                         {item.food.brand && (
                           <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
                             {item.food.brand}
+                          </div>
+                        )}
+                        {showUnitConversion && item.extracted && (
+                          <div className="text-[10px] font-semibold truncate tabular-nums" style={{ color: 'var(--accent-blue)' }}>
+                            {formatExtractedBadge(item.extracted, item.grams)}
                           </div>
                         )}
                         <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
@@ -358,6 +668,47 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                   </div>
                 );
               })}
+            </div>
+
+            {/* Aperçu JSON strict repliable */}
+            <div className="rounded-2xl yazio-elevated overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowJson((v) => !v)}
+                className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Code2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-blue)' }} />
+                  JSON extrait ({strictJsonItems.length})
+                </span>
+                {showJson ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+
+              {showJson && (
+                <div className="px-3 pb-3 space-y-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="flex items-center justify-between pt-2">
+                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      Clés strictes : aliment · quantité · unité
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyJson()}
+                      className="px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1"
+                      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent-emerald)' }}
+                    >
+                      {copiedJson ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedJson ? 'Copié' : 'Copier'}
+                    </button>
+                  </div>
+                  <pre
+                    className="p-2.5 rounded-xl text-[11px] overflow-x-auto leading-relaxed tabular-nums"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                  >
+                    {strictJsonText}
+                  </pre>
+                </div>
+              )}
             </div>
 
             {/* Résumé global macros */}
