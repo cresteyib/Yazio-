@@ -227,7 +227,7 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
             style={{ color: 'var(--accent-emerald)' }}
           >
             <Calendar className="w-3.5 h-3.5" />
-            Voir tout le calendrier détaillé (Calories & Macros)
+            Voir les courbes macros du calendrier
           </button>
         )}
       </div>
