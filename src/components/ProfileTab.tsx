@@ -1,4 +1,4 @@
-import { Calculator, Moon, Share, Smartphone, Sun, User } from 'lucide-react';
+import { Calculator, Moon, RefreshCw, Share, Smartphone, Sun, User } from 'lucide-react';
 import { useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { ActivityLevel, Gender, WeightGoal } from '../types';
@@ -26,6 +26,7 @@ function sanitizeTextNumeric(raw: string, allowDecimal: boolean): string {
 export function ProfileTab() {
   const { theme, setTheme, profile, updateProfile, goals, customMacros } = useYazio();
   const [drafts, setDrafts] = useState<Partial<Record<NumericFieldKey, string>>>({});
+  const [refreshingCache, setRefreshingCache] = useState(false);
   const autoGoals = calculateNutritionGoals(profile);
 
   const handleNumericChange = (key: NumericFieldKey, raw: string) => {
@@ -409,6 +410,43 @@ export function ProfileTab() {
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Version & Mise à jour PWA */}
+      <section className="yazio-card p-4 flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-bold">Version & Mise à jour</h3>
+          <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+            Version 2.4 · Nutrition, Voix IA & Habitudes
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={refreshingCache}
+          onClick={() => {
+            setRefreshingCache(true);
+            const clearAndReload = async () => {
+              try {
+                if ('caches' in window) {
+                  const keys = await caches.keys();
+                  await Promise.all(keys.map((k) => caches.delete(k)));
+                }
+                if ('serviceWorker' in navigator) {
+                  const regs = await navigator.serviceWorker.getRegistrations();
+                  await Promise.all(regs.map((r) => r.unregister()));
+                }
+              } finally {
+                window.location.reload();
+              }
+            };
+            void clearAndReload();
+          }}
+          className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 yazio-elevated shrink-0 transition-transform active:scale-95 disabled:opacity-50"
+          style={{ color: 'var(--accent-blue)' }}
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshingCache ? 'animate-spin' : ''}`} />
+          <span>{refreshingCache ? 'Actualisation...' : 'Forcer la mise à jour'}</span>
+        </button>
       </section>
     </div>
   );

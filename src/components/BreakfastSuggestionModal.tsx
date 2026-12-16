@@ -7,17 +7,20 @@ import { computeMacrosForGrams, normalizeText } from '../utils/nutrition';
 interface BreakfastSuggestionModalProps {
   isOpen: boolean;
   suggestion: BreakfastSuggestion | null;
+  hasExistingBreakfast?: boolean;
   onClose: () => void;
 }
 
 function BreakfastSuggestionSheet({
   suggestion,
+  hasExistingBreakfast,
   onClose,
 }: {
   suggestion: BreakfastSuggestion;
+  hasExistingBreakfast?: boolean;
   onClose: () => void;
 }) {
-  const { allFoods, frequentFoods, addBatchMealEntries } = useYazio();
+  const { allFoods, frequentFoods, addBatchMealEntries, replaceMealEntries } = useYazio();
   const [items, setItems] = useState<SuggestedBreakfastItem[]>(() =>
     suggestion.items.map((item) => ({ ...item }))
   );
@@ -119,14 +122,16 @@ function BreakfastSuggestionSheet({
 
   const handleConfirm = () => {
     if (items.length === 0) return;
-    addBatchMealEntries(
-      'breakfast',
-      items.map((it) => ({
-        food: it.food,
-        grams: it.grams,
-        source: 'database',
-      }))
-    );
+    const payload = items.map((it) => ({
+      food: it.food,
+      grams: it.grams,
+      source: 'database' as const,
+    }));
+    if (hasExistingBreakfast) {
+      replaceMealEntries('breakfast', payload, `Petit-déjeuner remplacé (${totals.calories} kcal)`);
+    } else {
+      addBatchMealEntries('breakfast', payload);
+    }
     onClose();
   };
 
@@ -368,7 +373,9 @@ function BreakfastSuggestionSheet({
           style={{ backgroundColor: 'var(--accent-emerald)' }}
         >
           <Check className="w-4 h-4" />
-          Valider et ajouter au Petit-déjeuner ({totals.calories} kcal)
+          {hasExistingBreakfast
+            ? `Remplacer le Petit-déjeuner (${totals.calories} kcal)`
+            : `Valider et ajouter au Petit-déjeuner (${totals.calories} kcal)`}
         </button>
       </div>
     </div>
@@ -378,6 +385,7 @@ function BreakfastSuggestionSheet({
 export function BreakfastSuggestionModal({
   isOpen,
   suggestion,
+  hasExistingBreakfast,
   onClose,
 }: BreakfastSuggestionModalProps) {
   if (!isOpen || !suggestion) return null;
@@ -385,6 +393,7 @@ export function BreakfastSuggestionModal({
     <BreakfastSuggestionSheet
       key={`${suggestion.analyzedDaysCount}-${suggestion.totalCalories}-${suggestion.items.length}`}
       suggestion={suggestion}
+      hasExistingBreakfast={hasExistingBreakfast}
       onClose={onClose}
     />
   );

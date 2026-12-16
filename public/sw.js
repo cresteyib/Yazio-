@@ -1,11 +1,14 @@
-const CACHE_NAME = 'yazio-pwa-v3';
+const CACHE_NAME = 'yazio-pwa-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(['./', './manifest.json', './icon-192.png', './apple-touch-icon.png', './favicon.svg']).catch(() => undefined)
-    )
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll(['./manifest.json', './icon-192.png', './apple-touch-icon.png', './favicon.svg'])
+      )
+      .catch(() => undefined)
   );
 });
 
@@ -16,6 +19,12 @@ self.addEventListener('activate', (event) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -31,6 +40,22 @@ self.addEventListener('fetch', (event) => {
     url.pathname.includes('/src/') ||
     url.pathname.includes('/node_modules/')
   ) {
+    return;
+  }
+
+  // Toujours récupérer le document HTML le plus récent (sans cache HTTP) quand en ligne
+  if (request.mode === 'navigate' || request.destination === 'document') {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' })
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
     return;
   }
 

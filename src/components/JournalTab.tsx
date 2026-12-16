@@ -8,11 +8,13 @@ import {
   Dumbbell,
   Edit3,
   Flame,
+  Mic,
   Plus,
   QrCode,
   ScanBarcode,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
@@ -46,6 +48,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
     breakfastSuggestion,
     currentDayLog,
     addBatchMealEntries,
+    replaceMealEntries,
     removeMealEntry,
     setWaterGlasses,
     removeActivity,
@@ -53,6 +56,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
 
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [breakfastModalOpen, setBreakfastModalOpen] = useState(false);
+  const [dismissedBreakfastDates, setDismissedBreakfastDates] = useState<Record<string, boolean>>({});
   const [foodModalState, setFoodModalState] = useState<{
     open: boolean;
     mealType: MealType;
@@ -320,10 +324,13 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
           >
             <Sparkles className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <div className="text-xs font-bold leading-tight">Assistant IA</div>
-            <div className="text-[11px] leading-tight mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Voix, photo ou texte
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold leading-tight">Assistant IA</span>
+              <Mic className="w-3 h-3 shrink-0" style={{ color: 'var(--accent-blue)' }} />
+            </div>
+            <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+              Dictée vocale, photo, texte
             </div>
           </div>
         </button>
@@ -349,7 +356,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
       </section>
 
       {/* Proposition intelligente de petit-déjeuner basée sur les habitudes */}
-      {breakfastSuggestion && currentDayLog.meals.breakfast.length === 0 && (
+      {breakfastSuggestion && !dismissedBreakfastDates[selectedDate] && (
         <section
           role="button"
           tabIndex={0}
@@ -378,9 +385,23 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
               </div>
             </div>
 
-            <span className="text-xs font-extrabold tabular-nums shrink-0" style={{ color: 'var(--accent-emerald)' }}>
-              {breakfastSuggestion.totalCalories} kcal
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs font-extrabold tabular-nums" style={{ color: 'var(--accent-emerald)' }}>
+                {breakfastSuggestion.totalCalories} kcal
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDismissedBreakfastDates((prev) => ({ ...prev, [selectedDate]: true }));
+                }}
+                aria-label="Masquer la proposition pour ce jour"
+                className="p-1 rounded-lg"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -406,25 +427,32 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-              <Edit3 className="w-3 h-3" /> Touchez pour ajuster avant validation
+              <Edit3 className="w-3 h-3" /> Touchez pour modifier
             </span>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                addBatchMealEntries(
-                  'breakfast',
-                  breakfastSuggestion.items.map((it) => ({
-                    food: it.food,
-                    grams: it.grams,
-                    source: 'database',
-                  }))
-                );
+                const itemsPayload = breakfastSuggestion.items.map((it) => ({
+                  food: it.food,
+                  grams: it.grams,
+                  source: 'database' as const,
+                }));
+                if (currentDayLog.meals.breakfast.length > 0) {
+                  replaceMealEntries(
+                    'breakfast',
+                    itemsPayload,
+                    `Petit-déjeuner remplacé (${breakfastSuggestion.totalCalories} kcal)`
+                  );
+                } else {
+                  addBatchMealEntries('breakfast', itemsPayload);
+                }
               }}
               className="px-3 py-1.5 rounded-xl text-xs font-bold text-white flex items-center gap-1 shrink-0 transition-transform active:scale-95"
               style={{ backgroundColor: 'var(--accent-emerald)' }}
             >
-              <Check className="w-3.5 h-3.5" /> Ajouter en 1 clic
+              <Check className="w-3.5 h-3.5" />{' '}
+              {currentDayLog.meals.breakfast.length > 0 ? 'Remplacer en 1 clic' : 'Ajouter en 1 clic'}
             </button>
           </div>
         </section>
@@ -713,6 +741,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
       <BreakfastSuggestionModal
         isOpen={breakfastModalOpen}
         suggestion={breakfastSuggestion}
+        hasExistingBreakfast={currentDayLog.meals.breakfast.length > 0}
         onClose={() => setBreakfastModalOpen(false)}
       />
     </div>
