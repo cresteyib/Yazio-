@@ -1,9 +1,10 @@
 import { LayoutGroup, motion } from 'framer-motion';
-import { BookOpen, PieChart, TrendingUp, User } from 'lucide-react';
+import { BookOpen, Calendar, PieChart, TrendingUp, User } from 'lucide-react';
 import type { TabId } from '../types';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof BookOpen }> = [
   { id: 'journal', label: 'Journal', icon: BookOpen },
+  { id: 'calendar', label: 'Calendrier', icon: Calendar },
   { id: 'nutrition', label: 'Nutrition', icon: PieChart },
   { id: 'progress', label: 'Progrès', icon: TrendingUp },
   { id: 'profile', label: 'Profil', icon: User },
@@ -18,11 +19,11 @@ export function GlassNavBar({ activeTab, onSelectTab }: GlassNavBarProps) {
   return (
     <nav
       aria-label="Navigation principale"
-      className="fixed bottom-0 inset-x-0 mx-auto z-40 w-full max-w-[430px] px-3.5 pb-[max(12px,env(safe-area-inset-bottom))] pointer-events-none"
+      className="fixed bottom-0 inset-x-0 mx-auto z-40 w-full max-w-[430px] px-3 pb-[max(12px,env(safe-area-inset-bottom))] pointer-events-none"
     >
       <div className="apple-glass-dock pointer-events-auto rounded-[28px] p-1.5">
         <LayoutGroup id="apple-glass-nav">
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-5 gap-0.5">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -35,7 +36,7 @@ export function GlassNavBar({ activeTab, onSelectTab }: GlassNavBarProps) {
                   aria-current={active ? 'page' : undefined}
                   whileTap={{ scale: 0.92 }}
                   transition={{ type: 'spring', stiffness: 520, damping: 32 }}
-                  className="relative flex flex-col items-center justify-center py-2 px-1 rounded-[22px] select-none outline-none"
+                  className="relative flex flex-col items-center justify-center py-2 px-0.5 rounded-[22px] select-none outline-none"
                   style={{
                     color: active ? 'var(--accent-emerald)' : 'var(--text-secondary)',
                   }}
@@ -56,11 +57,11 @@ export function GlassNavBar({ activeTab, onSelectTab }: GlassNavBarProps) {
                     }}
                     transition={{ type: 'spring', stiffness: 460, damping: 26 }}
                   >
-                    <Icon className="w-[19px] h-[19px]" strokeWidth={active ? 2.4 : 1.9} />
+                    <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 1.9} />
                   </motion.div>
 
                   <span
-                    className={`relative z-10 text-[10px] leading-none mt-1 tracking-tight ${
+                    className={`relative z-10 text-[9.5px] leading-none mt-1 tracking-tight ${
                       active ? 'font-bold' : 'font-medium'
                     }`}
                   >

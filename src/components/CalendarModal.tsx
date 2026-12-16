@@ -1,16 +1,24 @@
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useState } from 'react';
 import { useYazio } from '../context/YazioContext';
-import { addDays, formatMonthYearFr, getCalendarMonthDays, parseDateKey, toDateKey } from '../utils/nutrition';
+import {
+  addDays,
+  formatMonthYearFr,
+  getCalendarMonthDays,
+  MEAL_ORDER,
+  parseDateKey,
+  toDateKey,
+} from '../utils/nutrition';
 
 interface CalendarModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenFullCalendar?: () => void;
 }
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
-export function CalendarModal({ isOpen, onClose }: CalendarModalProps) {
+export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarModalProps) {
   const { selectedDate, setSelectedDate, getDayLog } = useYazio();
   const initialDate = parseDateKey(selectedDate);
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
@@ -22,6 +30,30 @@ export function CalendarModal({ isOpen, onClose }: CalendarModalProps) {
   const yesterdayKey = addDays(todayKey, -1);
   const tomorrowKey = addDays(todayKey, 1);
   const days = getCalendarMonthDays(viewYear, viewMonth);
+
+  const summarize = (dateKey: string) => {
+    const log = getDayLog(dateKey);
+    let calories = 0;
+    let protein = 0;
+    let carbs = 0;
+    let fat = 0;
+    for (const meal of MEAL_ORDER) {
+      for (const e of log.meals[meal]) {
+        calories += e.calories;
+        protein += e.protein;
+        carbs += e.carbs;
+        fat += e.fat;
+      }
+    }
+    return {
+      calories: Math.round(calories),
+      protein: Math.round(protein),
+      carbs: Math.round(carbs),
+      fat: Math.round(fat),
+    };
+  };
+
+  const selectedStats = summarize(selectedDate);
 
   const goPrevMonth = () => {
     if (viewMonth === 0) {
@@ -69,7 +101,7 @@ export function CalendarModal({ isOpen, onClose }: CalendarModalProps) {
         </div>
 
         {/* Raccourcis Hier / Aujourd'hui / Demain */}
-        <div className="grid grid-cols-3 gap-2 mb-4">
+        <div className="grid grid-cols-3 gap-2 mb-3">
           {[
             { label: 'Hier', key: yesterdayKey },
             { label: "Aujourd'hui", key: todayKey },
@@ -91,6 +123,23 @@ export function CalendarModal({ isOpen, onClose }: CalendarModalProps) {
               </button>
             );
           })}
+        </div>
+
+        {/* Récapitulatif rapide du jour sélectionné */}
+        <div className="grid grid-cols-4 gap-1.5 text-center p-2 rounded-2xl yazio-elevated mb-3 text-[11px] tabular-nums">
+          <div>
+            <span className="font-extrabold">{selectedStats.calories}</span>{' '}
+            <span style={{ color: 'var(--text-muted)' }}>kcal</span>
+          </div>
+          <div style={{ color: 'var(--accent-emerald)' }} className="font-bold">
+            P {selectedStats.protein}g
+          </div>
+          <div style={{ color: 'var(--accent-blue)' }} className="font-bold">
+            G {selectedStats.carbs}g
+          </div>
+          <div style={{ color: 'var(--accent-amber)' }} className="font-bold">
+            L {selectedStats.fat}g
+          </div>
         </div>
 
         {/* Navigation mois */}
@@ -123,33 +172,28 @@ export function CalendarModal({ isOpen, onClose }: CalendarModalProps) {
           ))}
         </div>
 
-        {/* Grille du mois */}
+        {/* Grille du mois avec kcal */}
         <div className="grid grid-cols-7 gap-1.5">
           {days.map((dateKey, idx) => {
-            if (!dateKey) return <div key={`empty-${idx}`} className="h-10" />;
+            if (!dateKey) return <div key={`empty-${idx}`} className="h-11" />;
             const dayNum = Number(dateKey.split('-')[2]);
             const isSelected = dateKey === selectedDate;
             const isToday = dateKey === todayKey;
-            const dayLog = getDayLog(dateKey);
-            const hasData =
-              dayLog.meals.breakfast.length +
-                dayLog.meals.lunch.length +
-                dayLog.meals.dinner.length +
-                dayLog.meals.snack.length +
-                dayLog.activities.length >
-              0;
+            const stats = summarize(dateKey);
 
             return (
               <button
                 key={dateKey}
                 type="button"
                 onClick={() => handleSelect(dateKey)}
-                className="h-10 rounded-xl flex flex-col items-center justify-center text-sm font-medium relative transition-transform active:scale-95 tabular-nums"
+                className="h-11 rounded-xl flex flex-col items-center justify-center text-xs font-semibold relative transition-transform active:scale-95 tabular-nums"
                 style={{
                   backgroundColor: isSelected
                     ? 'var(--accent-emerald)'
                     : isToday
                     ? 'var(--accent-emerald-soft)'
+                    : stats.calories > 0
+                    ? 'var(--bg-elevated)'
                     : 'transparent',
                   color: isSelected
                     ? '#FFFFFF'
@@ -159,16 +203,33 @@ export function CalendarModal({ isOpen, onClose }: CalendarModalProps) {
                 }}
               >
                 <span>{dayNum}</span>
-                {hasData && (
+                {stats.calories > 0 && (
                   <span
-                    className="w-1 h-1 rounded-full mt-0.5"
-                    style={{ backgroundColor: isSelected ? '#FFFFFF' : 'var(--accent-emerald)' }}
-                  />
+                    className="text-[8px] font-bold leading-none mt-0.5"
+                    style={{ color: isSelected ? '#FFFFFF' : 'var(--accent-emerald)' }}
+                  >
+                    {stats.calories}
+                  </span>
                 )}
               </button>
             );
           })}
         </div>
+
+        {onOpenFullCalendar && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenFullCalendar();
+            }}
+            className="mt-4 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 yazio-elevated"
+            style={{ color: 'var(--accent-emerald)' }}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            Voir tout le calendrier détaillé (Calories & Macros)
+          </button>
+        )}
       </div>
     </div>
   );

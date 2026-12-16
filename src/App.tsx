@@ -1,25 +1,40 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Moon, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { BarcodeScannerModal } from './components/BarcodeScannerModal';
+import { CalendarTab } from './components/CalendarTab';
+import { FoodModal } from './components/FoodModal';
 import { GlassNavBar } from './components/GlassNavBar';
 import { JournalTab } from './components/JournalTab';
 import { NutritionTab } from './components/NutritionTab';
 import { ProfileTab } from './components/ProfileTab';
 import { ProgressTab } from './components/ProgressTab';
 import { useYazio } from './context/YazioContext';
-import type { TabId } from './types';
+import type { FoodItem, MealType, TabId } from './types';
 
 const TAB_TITLES: Record<TabId, string> = {
   journal: 'Journal nutritionnel',
+  calendar: 'Calendrier & Bilan',
   nutrition: 'Nutrition & Macros',
   progress: 'Suivi & Progrès',
   profile: 'Mon profil',
 };
 
 export function App() {
-  const { theme, toggleTheme, goals, customMacros, toast } = useYazio();
+  const { theme, toggleTheme, goals, customMacros, setSelectedDate, toast } = useYazio();
   const [activeTab, setActiveTab] = useState<TabId>('journal');
   const prevTabRef = useRef<TabId>('journal');
+
+  // Scanner code-barres persistant au niveau racine pour conserver l'autorisation caméra sur toute la session
+  const [scannerState, setScannerState] = useState<{ open: boolean; mealType: MealType }>({
+    open: false,
+    mealType: 'lunch',
+  });
+  const [scannedFoodModal, setScannedFoodModal] = useState<{
+    open: boolean;
+    mealType: MealType;
+    food: FoodItem | null;
+  }>({ open: false, mealType: 'lunch', food: null });
 
   useEffect(() => {
     if (prevTabRef.current !== activeTab) {
@@ -27,6 +42,12 @@ export function App() {
       window.scrollTo(0, 0);
     }
   }, [activeTab]);
+
+  const handleBarcodeProductFound = (food: FoodItem) => {
+    const mealType = scannerState.mealType;
+    setScannerState({ open: false, mealType });
+    setScannedFoodModal({ open: true, mealType, food });
+  };
 
   return (
     <div className="iphone-shell">
@@ -48,9 +69,9 @@ export function App() {
         )}
       </AnimatePresence>
 
-      {/* En-tête mobile fixe 100 % net dès l'ouverture (aucun flou, aucun GPU transform) */}
+      {/* En-tête mobile dans le flux normal et positionné sous la zone de flou Dynamic Island iOS */}
       <header
-        className="fixed top-0 inset-x-0 mx-auto z-30 w-full max-w-[430px] safe-pt px-4 pb-3 yazio-header-crisp"
+        className="px-4 pb-3 yazio-header-crisp ios-safe-header-top"
         style={{
           backdropFilter: 'none',
           WebkitBackdropFilter: 'none',
@@ -59,7 +80,7 @@ export function App() {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            {/* Logo vectoriel inline 1:1 (36x36 natif) pour netteté parfaite */}
+            {/* Logo vectoriel inline 1:1 (36x36 natif) */}
             <svg
               width="36"
               height="36"
@@ -151,7 +172,7 @@ export function App() {
       </header>
 
       {/* Contenu principal avec transition nette sans flou */}
-      <main className="flex-1 px-4 pb-28 main-with-fixed-header">
+      <main className="flex-1 px-4 pt-4 pb-28">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeTab}
@@ -160,13 +181,41 @@ export function App() {
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
-            {activeTab === 'journal' && <JournalTab onOpenNutrition={() => setActiveTab('nutrition')} />}
+            {activeTab === 'journal' && (
+              <JournalTab
+                onOpenNutrition={() => setActiveTab('nutrition')}
+                onOpenCalendar={() => setActiveTab('calendar')}
+                onOpenScanner={(mealType) => setScannerState({ open: true, mealType })}
+              />
+            )}
+            {activeTab === 'calendar' && (
+              <CalendarTab
+                onOpenDayInJournal={(dateKey) => {
+                  setSelectedDate(dateKey);
+                  setActiveTab('journal');
+                }}
+              />
+            )}
             {activeTab === 'nutrition' && <NutritionTab onNavigateToJournal={() => setActiveTab('journal')} />}
             {activeTab === 'progress' && <ProgressTab />}
             {activeTab === 'profile' && <ProfileTab />}
           </motion.div>
         </AnimatePresence>
       </main>
+
+      {/* Modales globales persistantes */}
+      <BarcodeScannerModal
+        isOpen={scannerState.open}
+        targetMeal={scannerState.mealType}
+        onClose={() => setScannerState((prev) => ({ ...prev, open: false }))}
+        onProductFound={handleBarcodeProductFound}
+      />
+      <FoodModal
+        isOpen={scannedFoodModal.open}
+        initialMealType={scannedFoodModal.mealType}
+        initialFood={scannedFoodModal.food}
+        onClose={() => setScannedFoodModal((prev) => ({ ...prev, open: false }))}
+      />
 
       {/* Barre de navigation Apple / Liquid Glass */}
       <GlassNavBar activeTab={activeTab} onSelectTab={setActiveTab} />

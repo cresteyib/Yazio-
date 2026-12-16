@@ -417,7 +417,7 @@ export function ProfileTab() {
         <div>
           <h3 className="text-xs font-bold">Version & Mise à jour</h3>
           <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Version 2.4 · Nutrition, Voix IA & Habitudes
+            Version 2.5 · Nutrition, Dictée vocale & Calendrier
           </p>
         </div>
         <button

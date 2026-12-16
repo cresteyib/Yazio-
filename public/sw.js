@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yazio-pwa-v4';
+const CACHE_NAME = 'yazio-pwa-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

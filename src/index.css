@@ -139,8 +139,14 @@ header,
   -webkit-font-smoothing: antialiased;
 }
 
-.main-with-fixed-header {
-  padding-top: calc(64px + max(12px, env(safe-area-inset-top)));
+.ios-safe-header-top {
+  padding-top: 16px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .ios-safe-header-top {
+    padding-top: max(56px, calc(env(safe-area-inset-top, 0px) + 46px));
+  }
 }
 
 /* Dock inférieur Apple / Liquid Glass */

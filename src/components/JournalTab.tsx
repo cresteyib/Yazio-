@@ -12,7 +12,6 @@ import {
   Plus,
   QrCode,
   ScanBarcode,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,17 +28,18 @@ import {
   toDateKey,
 } from '../utils/nutrition';
 import { ActivityModal } from './ActivityModal';
-import { AiMealModal } from './AiMealModal';
-import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { BreakfastSuggestionModal } from './BreakfastSuggestionModal';
 import { CalendarModal } from './CalendarModal';
 import { FoodModal } from './FoodModal';
+import { VoiceDictationModal } from './VoiceDictationModal';
 
 interface JournalTabProps {
   onOpenNutrition?: () => void;
+  onOpenCalendar?: () => void;
+  onOpenScanner: (mealType: MealType) => void;
 }
 
-export function JournalTab({ onOpenNutrition }: JournalTabProps) {
+export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: JournalTabProps) {
   const {
     selectedDate,
     setSelectedDate,
@@ -63,11 +63,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
     initialFood?: FoodItem | null;
     editingEntry?: { mealType: MealType; entry: MealEntry } | null;
   }>({ open: false, mealType: 'lunch' });
-  const [scannerState, setScannerState] = useState<{ open: boolean; mealType: MealType }>({
-    open: false,
-    mealType: 'lunch',
-  });
-  const [aiModalState, setAiModalState] = useState<{ open: boolean; mealType: MealType }>({
+  const [voiceModalState, setVoiceModalState] = useState<{ open: boolean; mealType: MealType }>({
     open: false,
     mealType: 'lunch',
   });
@@ -125,12 +121,6 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
 
   const openEditEntry = (mealType: MealType, entry: MealEntry) => {
     setFoodModalState({ open: true, mealType, initialFood: null, editingEntry: { mealType, entry } });
-  };
-
-  const handleBarcodeProductFound = (food: FoodItem) => {
-    const mealType = scannerState.mealType;
-    setScannerState({ open: false, mealType });
-    setFoodModalState({ open: true, mealType, initialFood: food, editingEntry: null });
   };
 
   return (
@@ -311,33 +301,30 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
         </div>
       </section>
 
-      {/* Raccourcis Assistant Repas IA & Scanner */}
+      {/* Raccourcis Dictée vocale & Scanner */}
       <section className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={() => setAiModalState({ open: true, mealType: 'lunch' })}
+          onClick={() => setVoiceModalState({ open: true, mealType: 'lunch' })}
           className="yazio-card p-3 flex items-center gap-2.5 text-left transition-transform active:scale-[0.98]"
         >
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             style={{ backgroundColor: 'var(--accent-blue-soft)', color: 'var(--accent-blue)' }}
           >
-            <Sparkles className="w-4 h-4" />
+            <Mic className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold leading-tight">Assistant IA</span>
-              <Mic className="w-3 h-3 shrink-0" style={{ color: 'var(--accent-blue)' }} />
-            </div>
+            <div className="text-xs font-bold leading-tight">Dictée vocale</div>
             <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-              Dictée vocale, photo, texte
+              Dictez votre repas
             </div>
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => setScannerState({ open: true, mealType: 'snack' })}
+          onClick={() => onOpenScanner('snack')}
           className="yazio-card p-3 flex items-center gap-2.5 text-left transition-transform active:scale-[0.98]"
         >
           <div
@@ -491,7 +478,7 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setScannerState({ open: true, mealType })}
+                    onClick={() => onOpenScanner(mealType)}
                     aria-label={`Scanner pour ${meta.label}`}
                     className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated transition-transform active:scale-90"
                     style={{ color: 'var(--text-secondary)' }}
@@ -718,7 +705,11 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
       </section>
 
       {/* Modales */}
-      <CalendarModal isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      <CalendarModal
+        isOpen={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        onOpenFullCalendar={onOpenCalendar}
+      />
       <FoodModal
         isOpen={foodModalState.open}
         initialMealType={foodModalState.mealType}
@@ -726,16 +717,10 @@ export function JournalTab({ onOpenNutrition }: JournalTabProps) {
         editingEntry={foodModalState.editingEntry}
         onClose={() => setFoodModalState((prev) => ({ ...prev, open: false }))}
       />
-      <BarcodeScannerModal
-        isOpen={scannerState.open}
-        targetMeal={scannerState.mealType}
-        onClose={() => setScannerState((prev) => ({ ...prev, open: false }))}
-        onProductFound={handleBarcodeProductFound}
-      />
-      <AiMealModal
-        isOpen={aiModalState.open}
-        initialMealType={aiModalState.mealType}
-        onClose={() => setAiModalState((prev) => ({ ...prev, open: false }))}
+      <VoiceDictationModal
+        isOpen={voiceModalState.open}
+        initialMealType={voiceModalState.mealType}
+        onClose={() => setVoiceModalState((prev) => ({ ...prev, open: false }))}
       />
       <ActivityModal isOpen={activityModalOpen} onClose={() => setActivityModalOpen(false)} />
       <BreakfastSuggestionModal

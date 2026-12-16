@@ -69,6 +69,7 @@ interface YazioContextValue {
   frequentFoods: FrequentFoodItem[];
   breakfastSuggestion: BreakfastSuggestion | null;
   addCustomFood: (food: Omit<FoodItem, 'id' | 'isCustom'>) => FoodItem;
+  days: Record<string, DayLog>;
   currentDayLog: DayLog;
   getDayLog: (dateKey: string) => DayLog;
   addMealEntry: (mealType: MealType, food: FoodItem, grams: number, source?: MealEntry['source']) => void;
@@ -832,6 +833,7 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         frequentFoods,
         breakfastSuggestion,
         addCustomFood,
+        days: state.days,
         currentDayLog,
         getDayLog,
         addMealEntry,

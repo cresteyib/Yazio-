@@ -1,6 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 
-export type TabId = 'journal' | 'nutrition' | 'progress' | 'profile';
+export type TabId = 'journal' | 'calendar' | 'nutrition' | 'progress' | 'profile';
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 

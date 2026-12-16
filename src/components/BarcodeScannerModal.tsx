@@ -1,5 +1,5 @@
-import { Html5Qrcode } from 'html5-qrcode';
-import { Camera, ImagePlus, Keyboard, Loader2, QrCode, Search, X } from 'lucide-react';
+import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
+import { Camera, ImagePlus, Keyboard, Loader2, QrCode, Search, ShieldCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FoodItem, MealType } from '../types';
 import { MEAL_META } from '../utils/nutrition';
@@ -13,12 +13,52 @@ interface BarcodeScannerModalProps {
 
 type ScanTab = 'camera' | 'photo' | 'manual';
 
+const CAM_GRANTED_STORAGE_KEY = 'yazio_cam_granted_v1';
+
 const SAMPLE_BARCODES = [
   { code: '3017620422003', label: 'Nutella · 3017620422003' },
   { code: '3229820019307', label: "Flocons d'avoine Bjorg · 3229820019307" },
   { code: '3033710065967', label: 'Nesquik · 3033710065967' },
   { code: '3175680011480', label: 'Gerblé Sésame · 3175680011480' },
 ];
+
+function loadCamGrantedFlag(): boolean {
+  try {
+    return localStorage.getItem(CAM_GRANTED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveCamGrantedFlag(granted: boolean): void {
+  try {
+    if (granted) {
+      localStorage.setItem(CAM_GRANTED_STORAGE_KEY, '1');
+    } else {
+      localStorage.removeItem(CAM_GRANTED_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function setReaderVideoTracksEnabled(enabled: boolean): void {
+  const container = document.getElementById('yazio-qr-reader');
+  const video = container?.querySelector('video');
+  const stream = video?.srcObject as MediaStream | null | undefined;
+  if (!stream) return;
+  stream.getVideoTracks().forEach((track) => {
+    track.enabled = enabled;
+  });
+}
+
+function hasLiveReaderVideoTrack(): boolean {
+  const container = document.getElementById('yazio-qr-reader');
+  const video = container?.querySelector('video');
+  const stream = video?.srcObject as MediaStream | null | undefined;
+  if (!stream) return false;
+  return stream.getVideoTracks().some((track) => track.readyState === 'live');
+}
 
 export function BarcodeScannerModal({
   isOpen,
@@ -30,24 +70,55 @@ export function BarcodeScannerModal({
   const [manualCode, setManualCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'idle' | 'starting' | 'active' | 'unavailable'>('idle');
+  const [camGranted, setCamGranted] = useState<boolean>(loadCamGrantedFlag);
   const [errorMsg, setErrorMsg] = useState('');
   const [lastScannedCode, setLastScannedCode] = useState('');
+  const [retryCounter, setRetryCounter] = useState(0);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fetchingRef = useRef(false);
+  const onProductFoundRef = useRef(onProductFound);
+  const isOpenRef = useRef(isOpen);
+  const scanTabRef = useRef(scanTab);
+
+  useEffect(() => {
+    onProductFoundRef.current = onProductFound;
+  }, [onProductFound]);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+    scanTabRef.current = scanTab;
+  }, [isOpen, scanTab]);
+
+  const pauseCamera = useCallback(() => {
+    const instance = scannerRef.current;
+    if (!instance) return;
+    try {
+      if (instance.getState() === Html5QrcodeScannerState.SCANNING) {
+        instance.pause(true);
+      }
+    } catch {
+      // ignore if not scanning
+    }
+    setReaderVideoTracksEnabled(false);
+  }, []);
 
   const stopCamera = useCallback(async () => {
     const instance = scannerRef.current;
     if (!instance) return;
     scannerRef.current = null;
     try {
-      if (instance.isScanning) {
+      const state = instance.getState();
+      if (
+        state === Html5QrcodeScannerState.SCANNING ||
+        state === Html5QrcodeScannerState.PAUSED
+      ) {
         await instance.stop();
       }
       instance.clear();
     } catch {
-      // ignore cleanup error if already stopped
+      // ignore cleanup error
     }
   }, []);
 
@@ -136,10 +207,11 @@ export function BarcodeScannerModal({
           barcode: cleanCode,
         };
 
-        await stopCamera();
+        // Mettre simplement en pause (sans stopper la piste) pour ne pas redemander la permission
+        pauseCamera();
         fetchingRef.current = false;
         setLoading(false);
-        onProductFound(scannedFood);
+        onProductFoundRef.current(scannedFood);
       } catch {
         setErrorMsg(
           'Impossible de joindre OpenFoodFacts pour le moment. Vérifiez votre connexion ou réessayez.'
@@ -148,23 +220,56 @@ export function BarcodeScannerModal({
         setLoading(false);
       }
     },
-    [onProductFound, stopCamera]
+    [pauseCamera]
   );
 
-  // Démarrage caméra arrière quand l'onglet Caméra est ouvert
+  // Libération propre uniquement à la fermeture réelle de la page ou du composant
+  useEffect(() => {
+    const handlePageHide = () => {
+      void stopCamera();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      void stopCamera();
+    };
+  }, [stopCamera]);
+
+  // Démarrage unique de la caméra arrière, puis pause/resume sans redemander l'autorisation
   useEffect(() => {
     if (!isOpen || scanTab !== 'camera') {
-      void stopCamera();
+      pauseCamera();
       return;
     }
 
     let cancelled = false;
-    setErrorMsg('');
-    setCameraStatus('starting');
 
-    const startTimeout = window.setTimeout(async () => {
+    const timer = window.setTimeout(async () => {
+      if (cancelled || !isOpenRef.current || scanTabRef.current !== 'camera') return;
       const container = document.getElementById('yazio-qr-reader');
-      if (!container || cancelled) return;
+      if (!container) return;
+
+      const existing = scannerRef.current;
+      if (existing && hasLiveReaderVideoTrack()) {
+        try {
+          const state = existing.getState();
+          setReaderVideoTracksEnabled(true);
+          if (state === Html5QrcodeScannerState.PAUSED) {
+            existing.resume();
+          }
+          if (!cancelled) {
+            setCameraStatus('active');
+          }
+          return;
+        } catch {
+          await stopCamera();
+        }
+      } else if (existing) {
+        await stopCamera();
+      }
+
+      if (cancelled) return;
+      setCameraStatus('starting');
 
       try {
         const html5QrCode = new Html5Qrcode('yazio-qr-reader', { verbose: false });
@@ -176,7 +281,7 @@ export function BarcodeScannerModal({
             qrbox: { width: 230, height: 140 },
           },
           (decodedText) => {
-            if (!cancelled) {
+            if (!cancelled && isOpenRef.current) {
               void fetchOpenFoodFacts(decodedText);
             }
           },
@@ -184,25 +289,36 @@ export function BarcodeScannerModal({
             // callback silencieux pour chaque frame sans code détecté
           }
         );
-        if (!cancelled) {
-          setCameraStatus('active');
+
+        if (cancelled || !isOpenRef.current || scanTabRef.current !== 'camera') {
+          pauseCamera();
+          return;
         }
+
+        saveCamGrantedFlag(true);
+        setCamGranted(true);
+        setCameraStatus('active');
       } catch {
         if (!cancelled) {
+          saveCamGrantedFlag(false);
+          setCamGranted(false);
           setCameraStatus('unavailable');
           scannerRef.current = null;
         }
       }
-    }, 120);
+    }, 80);
 
     return () => {
       cancelled = true;
-      window.clearTimeout(startTimeout);
-      void stopCamera();
+      window.clearTimeout(timer);
     };
-  }, [isOpen, scanTab, stopCamera, fetchOpenFoodFacts]);
+  }, [isOpen, scanTab, retryCounter, pauseCamera, stopCamera, fetchOpenFoodFacts]);
 
-  if (!isOpen) return null;
+  const handleClose = () => {
+    setErrorMsg('');
+    pauseCamera();
+    onClose();
+  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -232,8 +348,13 @@ export function BarcodeScannerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
-      onClick={onClose}
+      className={
+        isOpen
+          ? 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs'
+          : 'hidden'
+      }
+      aria-hidden={!isOpen}
+      onClick={handleClose}
     >
       <div
         className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
@@ -257,7 +378,7 @@ export function BarcodeScannerModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Fermer le scanner"
             className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated"
           >
@@ -295,62 +416,74 @@ export function BarcodeScannerModal({
           })}
         </div>
 
-        {/* Contenu Caméra */}
-        {scanTab === 'camera' && (
-          <div className="mb-4">
-            <div
-              className="relative rounded-2xl overflow-hidden min-h-[230px] flex flex-col items-center justify-center"
-              style={{ backgroundColor: '#090D12', border: '1px solid var(--border-color)' }}
-            >
-              <div id="yazio-qr-reader" className="w-full" />
+        {/* Contenu Caméra (conservé dans le DOM pour garder l'autorisation active) */}
+        <div className={scanTab === 'camera' ? 'mb-4' : 'hidden'}>
+          <div
+            className="relative rounded-2xl overflow-hidden min-h-[230px] flex flex-col items-center justify-center"
+            style={{ backgroundColor: '#090D12', border: '1px solid var(--border-color)' }}
+          >
+            <div id="yazio-qr-reader" className="w-full" />
 
-              {cameraStatus === 'active' && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="w-60 h-36 rounded-2xl border-2 border-emerald-400/80 relative overflow-hidden">
-                    <div className="w-full h-0.5 bg-emerald-400 shadow-[0_0_8px_#10B981] animate-scan-line" />
-                  </div>
+            {cameraStatus === 'active' && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="w-60 h-36 rounded-2xl border-2 border-emerald-400/80 relative overflow-hidden">
+                  <div className="w-full h-0.5 bg-emerald-400 shadow-[0_0_8px_#10B981] animate-scan-line" />
                 </div>
-              )}
+              </div>
+            )}
 
-              {cameraStatus === 'starting' && (
-                <div className="p-6 text-center">
-                  <Loader2 className="w-7 h-7 animate-spin mx-auto mb-2 text-emerald-400" />
-                  <p className="text-xs text-slate-300">Activation de la caméra arrière...</p>
-                </div>
-              )}
+            {cameraStatus === 'starting' && (
+              <div className="p-6 text-center">
+                <Loader2 className="w-7 h-7 animate-spin mx-auto mb-2 text-emerald-400" />
+                <p className="text-xs text-slate-300">Activation de la caméra arrière...</p>
+              </div>
+            )}
 
-              {cameraStatus === 'unavailable' && (
-                <div className="p-5 text-center space-y-3">
-                  <Camera className="w-8 h-8 mx-auto text-slate-400" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">Caméra indisponible sur cet appareil</p>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Autorisez la caméra dans Safari ou utilisez l’import photo / la saisie du code EAN-13.
-                    </p>
-                  </div>
-                  <div className="flex gap-2 justify-center">
-                    <button
-                      type="button"
-                      onClick={() => setScanTab('photo')}
-                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
-                      style={{ backgroundColor: 'var(--accent-blue)' }}
-                    >
-                      Importer une photo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScanTab('manual')}
-                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
-                      style={{ backgroundColor: 'var(--accent-emerald)' }}
-                    >
-                      Saisir EAN-13
-                    </button>
-                  </div>
+            {cameraStatus === 'unavailable' && (
+              <div className="p-5 text-center space-y-3">
+                <Camera className="w-8 h-8 mx-auto text-slate-400" />
+                <div>
+                  <p className="text-sm font-semibold text-white">Caméra indisponible sur cet appareil</p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Autorisez la caméra dans Safari ou utilisez l’import photo / la saisie du code EAN-13.
+                  </p>
                 </div>
-              )}
-            </div>
+                <div className="flex flex-wrap gap-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setRetryCounter((c) => c + 1)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-slate-700"
+                  >
+                    Réessayer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScanTab('photo')}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
+                    style={{ backgroundColor: 'var(--accent-blue)' }}
+                  >
+                    Importer une photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScanTab('manual')}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
+                    style={{ backgroundColor: 'var(--accent-emerald)' }}
+                  >
+                    Saisir EAN-13
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-        )}
+
+          {camGranted && cameraStatus === 'active' && (
+            <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--accent-emerald)' }} />
+              <span>Caméra active (autorisation mémorisée pour la session)</span>
+            </div>
+          )}
+        </div>
 
         {/* Contenu Photo Galerie */}
         {scanTab === 'photo' && (

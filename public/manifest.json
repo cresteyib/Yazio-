@@ -1,7 +1,7 @@
 {
   "name": "YAZIO — Nutrition, Calories & Macros",
   "short_name": "YAZIO",
-  "description": "Journal alimentaire, compteur de calories, optimisation des macros par repas, générateur de menus, scanner de codes-barres et assistant repas IA.",
+  "description": "Journal alimentaire, compteur de calories, optimisation des macros par repas, générateur de menus, scanner de codes-barres, dictée vocale et calendrier nutritionnel.",
   "lang": "fr-FR",
   "start_url": "./",
   "scope": "./",
