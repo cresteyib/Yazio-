@@ -514,12 +514,45 @@ export function normalizePhoneticFruits(text: string): string {
 }
 
 /**
+ * Corrige les erreurs fréquentes de reconnaissance vocale (Web Speech FR) sur les termes nutritionnels, unités et marques
+ */
+export function repairFrenchNutritionSpeech(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/\b(?:skieurs?|squires?|skyres?|skirs?)\b/gi, 'skyr')
+    .replace(/\b(?:biork|biorg|biord|bjork|beorg)\b/gi, 'Bjorg')
+    .replace(/\b(?:gerv[ée]s?|gervets?)(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ])/gi, 'Gervais')
+    .replace(/\b(?:high\s*pro|i\s*pro|a[ïi]e\s*pro|hippro|hypro)\b/gi, 'HiPRO')
+    .replace(/\b(?:yo\s*pro|yoppro)\b/gi, 'YoPRO')
+    .replace(/\b(?:qui\s+noix|kinoa|quinoi)\b/gi, 'quinoa')
+    .replace(/\bboulgoure?\b/gi, 'boulgour')
+    .replace(/\bfleuri\s+michon\b/gi, 'Fleury Michon')
+    .replace(/\bdanon\b/gi, 'Danone')
+    .replace(/\blactelle\b/gi, 'Lactel')
+    .replace(/\byoplai[st]?\b/gi, 'Yoplait')
+    .replace(/\bcharale?\b/gi, 'Charal')
+    .replace(/(\bchocolat(?:\s+noir|\s+au\s+lait)?\s+(?:de\s+)?)(?:l['’]inde|linte|lint)\b/gi, '$1Lindt')
+    .replace(/\b(?:l['’]inde|linte|lint)(\s+(?:de\s+)?chocolat)\b/gi, 'Lindt$1')
+    .replace(
+      /(\d+(?:[.,]\d+)?\s*(?:g|gr|grammes?|doses?|scoops?|shakers?)\s+(?:de\s+|d['’])?)(?:ouais|way|w[ée]|ouey)(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ])/gi,
+      '$1whey'
+    )
+    .replace(
+      /\b(?:ouais|way|w[ée]|ouey)(?=\s+(?:vanille|chocolat|fraise|isolat|isolate|prot[ée]ine|myprotein|optimum|bulk)(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ]))/gi,
+      'whey'
+    )
+    .replace(/(\d+(?:[.,]\d+)?)\s+(?:grands?|grames?)\b/gi, '$1 g')
+    .replace(/(\d+(?:[.,]\d+)?)\s+milli\s*litres?\b/gi, '$1 ml')
+    .replace(/(\d+(?:[.,]\d+)?)\s+centi\s*litres?\b/gi, '$1 cl');
+}
+
+/**
  * Table des poids fixes standardisés pour les produits courants (en grammes par unité)
  */
 const STANDARD_PRODUCT_WEIGHTS: Array<{ pattern: RegExp; grams: number }> = [
   { pattern: /\b(?:petits?[\s-]+suisses?|petits?\s+filous)\b/, grams: 60 },
   { pattern: /\b(?:yaourts?\s+proteines?|hipro|yopro)\b/, grams: 160 },
-  { pattern: /\bskyr\b/, grams: 150 },
+  { pattern: /\b(?:skyr|cottage\s+cheese)\b/, grams: 150 },
   {
     pattern: /\b(?:yaourts?|yogourts?|activia|perle\s+de\s+lait|panier\s+de\s+yoplait|danette|creme\s+dessert|liegeois|mousse\s+au\s+chocolat|sojasun)\b/,
     grams: 125,
@@ -530,9 +563,10 @@ const STANDARD_PRODUCT_WEIGHTS: Array<{ pattern: RegExp; grams: number }> = [
   { pattern: /\b(?:mini\s+babybel|babybel|kiri|vache\s+qui\s+rit)\b/, grams: 20 },
   { pattern: /\b(?:caprice\s+des\s+dieux|saint\s+moret|st\s+moret|boursin)\b/, grams: 30 },
   { pattern: /\b(?:pain\s+au\s+chocolat|chocolatine)\b/, grams: 65 },
-  { pattern: /\bcroissants?\b/, grams: 55 },
-  { pattern: /\b(?:tranches?\s+de\s+jambon|jambon\s+blanc)\b/, grams: 45 },
-  { pattern: /\b(?:pain\s+de\s+mie|tranches?\s+de\s+pain|tartines?|tranches?\s+de\s+dinde|tranches?\s+de\s+poulet)\b/, grams: 35 },
+  { pattern: /\b(?:crepes?|pancakes?|gaufres?|pain\s+pita|pita|tortillas?)\b/, grams: 60 },
+  { pattern: /\b(?:croissants?|barres?\s+proteinees?|barres?\s+cereales?)\b/, grams: 55 },
+  { pattern: /\b(?:tranches?\s+de\s+jambon|jambon\s+blanc|brioches?)\b/, grams: 45 },
+  { pattern: /\b(?:pain\s+de\s+mie|tranches?\s+de\s+pain|tartines?|tranches?\s+de\s+dinde|tranches?\s+de\s+poulet|jambon\s+de\s+dinde)\b/, grams: 35 },
   { pattern: /\bmadeleines?\b/, grams: 25 },
   { pattern: /\b(?:biscottes?|galettes?\s+de\s+riz|carres?\s+de\s+chocolat)\b/, grams: 10 },
   { pattern: /\bcracottes?\b/, grams: 7 },
@@ -1518,6 +1552,392 @@ const EXTRA_GENERIC_DISHES: ExtraDishMapping[] = [
       portionLabel: '1 fruit (150 g)',
     },
   },
+  {
+    terms: ['boulgour'],
+    food: {
+      id: 'ai-boulgour',
+      name: 'Boulgour cuit',
+      emoji: '🌾',
+      category: 'Féculents & Pains',
+      caloriesPer100g: 120,
+      carbsPer100g: 25.0,
+      proteinPer100g: 4.0,
+      fatPer100g: 0.5,
+      defaultGrams: 160,
+      portionLabel: '1 portion cuite (160 g)',
+    },
+  },
+  {
+    terms: ['semoule cuite', 'semoule', 'couscous'],
+    food: {
+      id: 'ai-semoule',
+      name: 'Semoule / Couscous cuit',
+      emoji: '🌾',
+      category: 'Féculents & Pains',
+      caloriesPer100g: 112,
+      carbsPer100g: 23.0,
+      proteinPer100g: 3.8,
+      fatPer100g: 0.2,
+      defaultGrams: 180,
+      portionLabel: '1 portion cuite (180 g)',
+    },
+  },
+  {
+    terms: ['pain pita', 'pita', 'tortilla', 'tortillas', 'galette de ble'],
+    standardPortionGrams: 60,
+    preferPiece: true,
+    food: {
+      id: 'ai-pita',
+      name: 'Pain pita / Tortilla blé',
+      emoji: '🫓',
+      category: 'Féculents & Pains',
+      caloriesPer100g: 275,
+      carbsPer100g: 52.0,
+      proteinPer100g: 8.5,
+      fatPer100g: 3.0,
+      defaultGrams: 60,
+      portionLabel: '1 galette (60 g)',
+    },
+  },
+  {
+    terms: ['feta'],
+    food: {
+      id: 'ai-feta',
+      name: 'Feta grecque AOP',
+      emoji: '🧀',
+      category: 'Produits laitiers',
+      caloriesPer100g: 264,
+      carbsPer100g: 4.1,
+      proteinPer100g: 14.2,
+      fatPer100g: 21.3,
+      defaultGrams: 40,
+      portionLabel: '1 portion (40 g)',
+    },
+  },
+  {
+    terms: ['fromage de chevre', 'buche de chevre', 'chevre'],
+    food: {
+      id: 'ai-chevre',
+      name: 'Fromage de chèvre',
+      emoji: '🧀',
+      category: 'Produits laitiers',
+      caloriesPer100g: 290,
+      carbsPer100g: 1.0,
+      proteinPer100g: 19.0,
+      fatPer100g: 23.0,
+      defaultGrams: 40,
+      portionLabel: '1 portion (40 g)',
+    },
+  },
+  {
+    terms: ['fromage rape', 'emmental rape', 'gruyere rape'],
+    food: {
+      id: 'ai-fromage-rape',
+      name: 'Fromage râpé (emmental / gruyère)',
+      emoji: '🧀',
+      category: 'Produits laitiers',
+      caloriesPer100g: 385,
+      carbsPer100g: 1.0,
+      proteinPer100g: 28.0,
+      fatPer100g: 30.0,
+      defaultGrams: 30,
+      portionLabel: '1 poignée (30 g)',
+    },
+  },
+  {
+    terms: ['cottage cheese'],
+    standardPortionGrams: 150,
+    food: {
+      id: 'ai-cottage-cheese',
+      name: 'Cottage cheese',
+      emoji: '🥣',
+      category: 'Produits laitiers',
+      caloriesPer100g: 98,
+      carbsPer100g: 3.4,
+      proteinPer100g: 11.1,
+      fatPer100g: 4.3,
+      defaultGrams: 150,
+      portionLabel: '1 pot (150 g)',
+    },
+  },
+  {
+    terms: ['creme fraiche'],
+    food: {
+      id: 'ai-creme-fraiche',
+      name: 'Crème fraîche épaisse',
+      emoji: '🥛',
+      category: 'Matières grasses',
+      caloriesPer100g: 292,
+      carbsPer100g: 2.8,
+      proteinPer100g: 2.3,
+      fatPer100g: 30.0,
+      defaultGrams: 20,
+      portionLabel: '1 c. à soupe (20 g)',
+    },
+  },
+  {
+    terms: ['puree d amandes', 'puree d amande', 'beurre d amande'],
+    food: {
+      id: 'ai-puree-amandes',
+      name: 'Purée d’amandes 100%',
+      emoji: '🌰',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 614,
+      carbsPer100g: 18.0,
+      proteinPer100g: 21.0,
+      fatPer100g: 55.0,
+      defaultGrams: 20,
+      portionLabel: '1 c. à soupe (20 g)',
+    },
+  },
+  {
+    terms: ['noix de cajou', 'noisettes', 'noisette', 'pistaches', 'pistache', 'noix du bresil'],
+    food: {
+      id: 'ai-oleagineux',
+      name: 'Noix de cajou / Noisettes / Pistaches',
+      emoji: '🌰',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 580,
+      carbsPer100g: 22.0,
+      proteinPer100g: 18.0,
+      fatPer100g: 48.0,
+      defaultGrams: 25,
+      portionLabel: '1 poignée (25 g)',
+    },
+  },
+  {
+    terms: ['graines de chia', 'chia'],
+    food: {
+      id: 'ai-graines-chia',
+      name: 'Graines de chia',
+      emoji: '🌱',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 486,
+      carbsPer100g: 42.1,
+      proteinPer100g: 16.5,
+      fatPer100g: 30.7,
+      defaultGrams: 15,
+      portionLabel: '1 c. à soupe (15 g)',
+    },
+  },
+  {
+    terms: ['granola'],
+    food: {
+      id: 'ai-granola',
+      name: 'Granola croustillant aux céréales',
+      emoji: '🥣',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 450,
+      carbsPer100g: 62.0,
+      proteinPer100g: 10.0,
+      fatPer100g: 17.0,
+      defaultGrams: 45,
+      portionLabel: '1 bol (45 g)',
+    },
+  },
+  {
+    terms: ['brioche', 'brioches'],
+    standardPortionGrams: 45,
+    preferPiece: true,
+    food: {
+      id: 'ai-brioche',
+      name: 'Brioche tranchée',
+      emoji: '🍞',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 355,
+      carbsPer100g: 51.0,
+      proteinPer100g: 8.5,
+      fatPer100g: 12.5,
+      defaultGrams: 45,
+      portionLabel: '1 tranche (45 g)',
+    },
+  },
+  {
+    terms: ['crepe', 'crepes', 'pancake', 'pancakes', 'gaufre', 'gaufres'],
+    standardPortionGrams: 60,
+    preferPiece: true,
+    food: {
+      id: 'ai-crepe-pancake',
+      name: 'Crêpe / Pancake / Gaufre',
+      emoji: '🥞',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 230,
+      carbsPer100g: 30.0,
+      proteinPer100g: 6.5,
+      fatPer100g: 9.0,
+      defaultGrams: 60,
+      portionLabel: '1 pièce (60 g)',
+    },
+  },
+  {
+    terms: ['barre proteinee', 'barres proteine', 'barre cereales'],
+    standardPortionGrams: 55,
+    preferPiece: true,
+    food: {
+      id: 'ai-barre-proteinee',
+      name: 'Barre protéinée',
+      emoji: '🍫',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 375,
+      carbsPer100g: 32.0,
+      proteinPer100g: 34.0,
+      fatPer100g: 12.0,
+      defaultGrams: 55,
+      portionLabel: '1 barre (55 g)',
+    },
+  },
+  {
+    terms: ['chocolat au lait'],
+    food: {
+      id: 'ai-chocolat-lait',
+      name: 'Chocolat au lait',
+      emoji: '🍫',
+      category: 'Petit-déj & Collations',
+      caloriesPer100g: 535,
+      carbsPer100g: 58.0,
+      proteinPer100g: 7.6,
+      fatPer100g: 30.0,
+      defaultGrams: 20,
+      portionLabel: '2 carrés (20 g)',
+    },
+  },
+  {
+    terms: ['lasagnes', 'lasagne'],
+    food: {
+      id: 'ai-lasagnes',
+      name: 'Lasagnes à la bolognaise',
+      emoji: '🍝',
+      category: 'Plats français',
+      caloriesPer100g: 155,
+      carbsPer100g: 14.0,
+      proteinPer100g: 8.5,
+      fatPer100g: 7.0,
+      defaultGrams: 300,
+      portionLabel: '1 part (300 g)',
+    },
+  },
+  {
+    terms: ['spaghetti bolognaise', 'pates bolognaise', 'bolognaise'],
+    food: {
+      id: 'ai-bolognaise',
+      name: 'Pâtes à la bolognaise',
+      emoji: '🍝',
+      category: 'Plats français',
+      caloriesPer100g: 135,
+      carbsPer100g: 15.0,
+      proteinPer100g: 7.5,
+      fatPer100g: 4.8,
+      defaultGrams: 300,
+      portionLabel: '1 assiette (300 g)',
+    },
+  },
+  {
+    terms: ['taboule'],
+    food: {
+      id: 'ai-taboule',
+      name: 'Taboulé oriental / menthe',
+      emoji: '🥗',
+      category: 'Plats français',
+      caloriesPer100g: 160,
+      carbsPer100g: 21.0,
+      proteinPer100g: 3.5,
+      fatPer100g: 6.5,
+      defaultGrams: 180,
+      portionLabel: '1 portion (180 g)',
+    },
+  },
+  {
+    terms: ['falafel', 'falafels'],
+    food: {
+      id: 'ai-falafel',
+      name: 'Falafels de pois chiches',
+      emoji: '🧆',
+      category: 'Plats français',
+      caloriesPer100g: 310,
+      carbsPer100g: 31.0,
+      proteinPer100g: 13.0,
+      fatPer100g: 15.0,
+      defaultGrams: 100,
+      portionLabel: '4 falafels (100 g)',
+    },
+  },
+  {
+    terms: ['jambon de dinde', 'tranche de dinde', 'jambon de poulet'],
+    standardPortionGrams: 35,
+    preferPiece: true,
+    food: {
+      id: 'ai-jambon-dinde',
+      name: 'Blanc de dinde / poulet en tranches',
+      emoji: '🍖',
+      category: 'Viandes & Poissons',
+      caloriesPer100g: 105,
+      carbsPer100g: 1.5,
+      proteinPer100g: 20.5,
+      fatPer100g: 1.8,
+      defaultGrams: 35,
+      portionLabel: '1 tranche (35 g)',
+    },
+  },
+  {
+    terms: ['sardines', 'sardine', 'maquereau', 'maquereaux'],
+    food: {
+      id: 'ai-sardines',
+      name: 'Sardines / Maquereau',
+      emoji: '🐟',
+      category: 'Viandes & Poissons',
+      caloriesPer100g: 205,
+      carbsPer100g: 0,
+      proteinPer100g: 23.0,
+      fatPer100g: 12.5,
+      defaultGrams: 110,
+      portionLabel: '1 boîte (110 g)',
+    },
+  },
+  {
+    terms: ['entrecote', 'bavette', 'faux filet'],
+    food: {
+      id: 'ai-boeuf-piece',
+      name: 'Pièce de bœuf grillée (bavette / entrecôte)',
+      emoji: '🥩',
+      category: 'Viandes & Poissons',
+      caloriesPer100g: 210,
+      carbsPer100g: 0,
+      proteinPer100g: 26.0,
+      fatPer100g: 11.5,
+      defaultGrams: 160,
+      portionLabel: '1 pièce (160 g)',
+    },
+  },
+  {
+    terms: ['cote de porc', 'filet mignon'],
+    food: {
+      id: 'ai-porc',
+      name: 'Filet mignon / Côte de porc',
+      emoji: '🥩',
+      category: 'Viandes & Poissons',
+      caloriesPer100g: 165,
+      carbsPer100g: 0,
+      proteinPer100g: 24.0,
+      fatPer100g: 7.5,
+      defaultGrams: 150,
+      portionLabel: '1 portion (150 g)',
+    },
+  },
+  {
+    terms: ['nuggets'],
+    food: {
+      id: 'ai-nuggets',
+      name: 'Nuggets de poulet',
+      emoji: '🍗',
+      category: 'Viandes & Poissons',
+      caloriesPer100g: 255,
+      carbsPer100g: 18.0,
+      proteinPer100g: 14.5,
+      fatPer100g: 14.0,
+      defaultGrams: 120,
+      portionLabel: '6 nuggets (120 g)',
+    },
+  },
 ];
 
 interface ResolvedFoodMatch {
@@ -1834,19 +2254,293 @@ function findBestFoodMatch(
 }
 
 const COUNTABLE_SPLIT_NOUNS =
-  'verres?|tasses?|bols?|pots?|tranches?|canettes?|bouteilles?|cuill[èe]res?|poign[ée]es?|parts?|assiettes?|doses?|scoops?|pi[èe]ces?|oeufs?|œufs?|bananes?|pommes?|avocats?|croissants?|steaks?|yaourts?|yogourts?|petits?[\\s-]+suisses?|faisselles?|skyrs?|compotes?|gourdes?|biscottes?|cracottes?|tartines?|madeleines?|carr[ée]s?|babybels?|kiris?|actimels?|yops?|danettes?|kiwis?|oranges?|poires?|cl[ée]mentines?|mandarines?|mangues?|myrtilles?|fraises?|framboises?|p[êe]ches?|abricots?|prunes?|pruneaux?|ananas|melons?|figues?|dattes?|sandwichs?|sandwiches?|wraps?|burgers?|pizzas?|caf[ée]s?|galettes?';
+  'verres?|tasses?|bols?|pots?|tranches?|canettes?|bouteilles?|cuill[èe]res?|poign[ée]es?|parts?|assiettes?|doses?|scoops?|pi[èe]ces?|oeufs?|œufs?|bananes?|pommes?|avocats?|croissants?|steaks?|yaourts?|yogourts?|petits?[\\s-]+suisses?|faisselles?|skyrs?|compotes?|gourdes?|biscottes?|cracottes?|tartines?|madeleines?|carr[ée]s?|babybels?|kiris?|actimels?|yops?|danettes?|kiwis?|oranges?|poires?|cl[ée]mentines?|mandarines?|mangues?|myrtilles?|fraises?|framboises?|p[êe]ches?|abricots?|prunes?|pruneaux?|ananas|melons?|figues?|dattes?|sandwichs?|sandwiches?|wraps?|burgers?|pizzas?|caf[ée]s?|galettes?|pancakes?|cr[êe]pes?|gaufres?|brioches?|falafels?|sardines?|nuggets|entrec[ôo]tes?|pitas?';
 
 const PLURAL_FOOD_DES_NOUNS =
-  'myrtilles?|fraises?|framboises?|m[ûu]res?|cerises?|raisins?|amandes?|noix|flocons|p[âa]tes|lentilles|haricots|brocolis|courgettes|carottes|[ée]pinards|champignons|tomates|pommes\\s+de\\s+terre|frites|oeufs|œufs|petits?[\\s-]+suisses?|yaourts?';
+  'myrtilles?|fraises?|framboises?|m[ûu]res?|cerises?|raisins?|amandes?|noix|flocons|p[âa]tes|lentilles|haricots|brocolis|courgettes|carottes|[ée]pinards|champignons|tomates|pommes\\s+de\\s+terre|frites|oeufs|œufs|petits?[\\s-]+suisses?|yaourts?|lasagnes?|falafels?|sardines?|nuggets';
+
+const AMBIGUOUS_SINGLE_CUE_WORDS = new Set([
+  'nature',
+  'salade',
+  'suisse',
+  'frais',
+  'fraiche',
+  'sauce',
+  'creme',
+  'puree',
+  'jus',
+  'sirop',
+  'eau',
+  'sucre',
+  'sel',
+  'poivre',
+  'soja',
+  'vanille',
+  'huile',
+  'fruit',
+  'fruits',
+  'legume',
+  'legumes',
+  'grille',
+  'grillee',
+  'cuit',
+  'cuite',
+  'cru',
+  'crue',
+  'fume',
+  'fumee',
+]);
+
+const PRECEDING_FOOD_MODIFIERS = new Set([
+  'un',
+  'une',
+  'des',
+  'le',
+  'la',
+  'les',
+  'demi',
+  'demie',
+  'quart',
+  'petit',
+  'petite',
+  'petits',
+  'petites',
+  'grand',
+  'grande',
+  'tranche',
+  'tranches',
+  'pot',
+  'pots',
+  'verre',
+  'verres',
+  'bol',
+  'bols',
+  'tasse',
+  'tasses',
+  'cuillere',
+  'cuilleres',
+  'soupe',
+  'cafe',
+  'poignee',
+  'poignees',
+  'part',
+  'parts',
+  'assiette',
+  'assiettes',
+  'dose',
+  'doses',
+  'scoop',
+  'scoops',
+  'piece',
+  'pieces',
+  'boite',
+  'boites',
+  'sachet',
+  'sachets',
+  'canette',
+  'canettes',
+  'bouteille',
+  'bouteilles',
+  'barquette',
+  'barquettes',
+  'de',
+  'du',
+  'd',
+  '1/2',
+  '1/4',
+]);
+
+const GENITIVE_CONNECTOR_WORDS = new Set([
+  'de',
+  'du',
+  'd',
+  'au',
+  'aux',
+  'a',
+  'en',
+  'sans',
+  'sur',
+]);
+
+let cachedCueTokenSequences: string[][] | null = null;
+
+function getMultiFoodCueTokenSequences(): string[][] {
+  if (cachedCueTokenSequences) return cachedCueTokenSequences;
+
+  const seen = new Set<string>();
+  const sequences: string[][] = [];
+
+  const registerTerm = (term: string) => {
+    const tokens = normalizeText(term)
+      .replace(/['’-]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return;
+    if (tokens.length === 1 && AMBIGUOUS_SINGLE_CUE_WORDS.has(tokens[0])) return;
+    const key = tokens.join(' ');
+    if (seen.has(key)) return;
+    seen.add(key);
+    sequences.push(tokens);
+  };
+
+  for (const mapping of SYNONYM_TO_FOOD_ID) {
+    for (const term of mapping.terms) registerTerm(term);
+  }
+  for (const extra of EXTRA_GENERIC_DISHES) {
+    for (const term of extra.terms) registerTerm(term);
+  }
+
+  sequences.sort((a, b) => b.length - a.length || b.join('').length - a.join('').length);
+  cachedCueTokenSequences = sequences;
+  return sequences;
+}
+
+function isPrecedingModifierToken(rawWord: string): boolean {
+  const cleaned = normalizeText(rawWord).replace(/['’-]/g, ' ').trim();
+  if (!cleaned) return false;
+  if (/^\d+(?:[.,]\d+)?$/.test(cleaned)) return true;
+  const parts = cleaned.split(/\s+/);
+  return parts.every((p) => PRECEDING_FOOD_MODIFIERS.has(p));
+}
+
+function hasGenitiveConnectorBetween(
+  rawWords: string[],
+  prevEndRawIdx: number,
+  currStartRawIdx: number
+): boolean {
+  if (currStartRawIdx <= prevEndRawIdx + 1) return false;
+  for (let idx = prevEndRawIdx + 1; idx < currStartRawIdx; idx++) {
+    const norm = normalizeText(rawWords[idx]).replace(/['’-]/g, ' ').trim();
+    const parts = norm.split(/\s+/).filter(Boolean);
+    if (parts.some((p) => GENITIVE_CONNECTOR_WORDS.has(p))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function splitUnpunctuatedMultiFoodClause(clause: string): string[] {
+  const rawWords = clause.trim().split(/\s+/).filter(Boolean);
+  if (rawWords.length < 2) return [clause.trim()];
+
+  const flatTokens: Array<{ norm: string; rawWordIdx: number }> = [];
+  for (let rawIdx = 0; rawIdx < rawWords.length; rawIdx++) {
+    const parts = normalizeText(rawWords[rawIdx])
+      .replace(/['’-]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    for (const p of parts) {
+      flatTokens.push({ norm: p, rawWordIdx: rawIdx });
+    }
+  }
+
+  if (flatTokens.length < 2) return [clause.trim()];
+
+  const cueSequences = getMultiFoodCueTokenSequences();
+  const matches: Array<{ startRawIdx: number; endRawIdx: number }> = [];
+
+  let i = 0;
+  while (i < flatTokens.length) {
+    let matchedSeqLen = 0;
+    for (const seq of cueSequences) {
+      if (i + seq.length > flatTokens.length) continue;
+      let ok = true;
+      for (let k = 0; k < seq.length; k++) {
+        if (flatTokens[i + k].norm !== seq[k]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        matchedSeqLen = seq.length;
+        break;
+      }
+    }
+
+    if (matchedSeqLen > 0) {
+      const startRawIdx = flatTokens[i].rawWordIdx;
+      const endRawIdx = flatTokens[i + matchedSeqLen - 1].rawWordIdx;
+      matches.push({ startRawIdx, endRawIdx });
+      // Avance jusqu'après le dernier mot brut consommé par le match
+      let nextTok = i + matchedSeqLen;
+      while (nextTok < flatTokens.length && flatTokens[nextTok].rawWordIdx <= endRawIdx) {
+        nextTok++;
+      }
+      i = nextTok;
+    } else {
+      i++;
+    }
+  }
+
+  if (matches.length < 2) {
+    return [clause.trim()];
+  }
+
+  // Calcule les points de coupure en respectant les modificateurs avant chaque aliment et les liens génitifs ("de", "au")
+  const splitStarts: number[] = [0];
+  let activePrevEnd = matches[0].endRawIdx;
+
+  for (let m = 1; m < matches.length; m++) {
+    const curr = matches[m];
+    if (curr.startRawIdx <= activePrevEnd) {
+      activePrevEnd = Math.max(activePrevEnd, curr.endRawIdx);
+      continue;
+    }
+
+    if (hasGenitiveConnectorBetween(rawWords, activePrevEnd, curr.startRawIdx)) {
+      activePrevEnd = curr.endRawIdx;
+      continue;
+    }
+
+    let cutIdx = curr.startRawIdx;
+    while (cutIdx > activePrevEnd + 1 && isPrecedingModifierToken(rawWords[cutIdx - 1])) {
+      cutIdx--;
+    }
+
+    if (cutIdx > splitStarts[splitStarts.length - 1]) {
+      splitStarts.push(cutIdx);
+    }
+    activePrevEnd = curr.endRawIdx;
+  }
+
+  if (splitStarts.length < 2) {
+    return [clause.trim()];
+  }
+
+  const out: string[] = [];
+  for (let s = 0; s < splitStarts.length; s++) {
+    const from = splitStarts[s];
+    const to = s + 1 < splitStarts.length ? splitStarts[s + 1] : rawWords.length;
+    const part = rawWords.slice(from, to).join(' ').trim();
+    if (part.length >= 2) {
+      out.push(part);
+    }
+  }
+
+  return out.length > 0 ? out : [clause.trim()];
+}
+
+function stripLeadingVoiceHedges(text: string): string {
+  return text
+    .replace(
+      /^(?:(?:environ|[àa]\s+peu\s+pr[èe]s|autour\s+de|presque|un\s+petit\s+peu\s+de?|un\s+peu\s+de?)\s+)+/i,
+      ''
+    )
+    .trim();
+}
 
 function splitMealSegments(cleaned: string): string[] {
   // 1. Remplacement des nombres parlés avant le découpage sans ponctuation
   const numericAware = replaceSpokenFrenchNumbers(cleaned);
 
-  // 2. Découpage sur les séparateurs explicites (sans couper "et demi" / "et demie" / "et quart")
+  // 2. Découpage sur les séparateurs explicites et transitions naturelles (sans couper "et demi" / "1,5")
   const primaryChunks = numericAware
-    .split(/(?:,|\+|;|\n|\bavec\b|\bplus\b|\bpuis\b|\bensuite\b|\baccompagn[ée]e?s?\s+de\b|\bsuivi(?:e)?s?\s+de\b|\bet\b(?!\s+(?:demi|demie|quart)\b))/gi)
-    .map((s) => s.trim())
+    .split(
+      /(?:,(?!\d)|\+|;|\n|\bavec\b|\bplus\b|\bpuis\b|\bensuite\b|\bapr[èe]s\b|\bsans\s+oublier\b|\bet\s+aussi\b|\bet\s+en\s+dessert\b|\ben\s+dessert\b|\ben\s+entr[ée]e(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ])|\ben\s+accompagnement\b|\ben\s+collation\b|\bpour\s+le\s+go[ûu]ter\b|\bj['’ ]ai\s+aussi\s+(?:mang[ée]|pris|bu)(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ])|\bj['’ ]ai\s+(?:mang[ée]|pris|bu)(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ])|\baccompagn[ée]e?s?\s+de\b|\bsuivi(?:e)?s?\s+de\b|\bet\b(?!\s+(?:demi|demie|quart)\b))/gi
+    )
+    .map((s) => stripLeadingVoiceHedges(s.trim()))
     .filter((s) => s.length >= 2);
 
   // 3. Découpage des phrases dictées sans ponctuation avant un nouvel aliment quantifié ou "des <aliments>"
@@ -1855,11 +2549,11 @@ function splitMealSegments(cleaned: string): string[] {
     'gi'
   );
   const nounAnchoredRegex = new RegExp(
-    `([a-zàâäéèêëïîôùûüçœ]{3,}|[0-9])\\s+(?=(?:\\d+(?:[.,]\\d+)?|1\\/2|1\\/4|un\\s+demi|une\\s+demie?|un\\s+quart|un|une)\\s+(?:${COUNTABLE_SPLIT_NOUNS})\\b)`,
+    `([a-zàâäéèêëïîôùûüçœ]{3,}|[0-9])\\s+(?=(?:\\d+(?:[.,]\\d+)?|1\\/2|1\\/4|un\\s+demi|une\\s+demie?|un\\s+quart|un|une)\\s+(?:${COUNTABLE_SPLIT_NOUNS})(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ]))`,
     'gi'
   );
   const desAnchoredRegex = new RegExp(
-    `([a-zàâäéèêëïîôùûüçœ]{3,}|[0-9])\\s+(?=des\\s+(?:${PLURAL_FOOD_DES_NOUNS})\\b)`,
+    `([a-zàâäéèêëïîôùûüçœ]{3,}|[0-9])\\s+(?=des\\s+(?:${PLURAL_FOOD_DES_NOUNS})(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ]))`,
     'gi'
   );
 
@@ -1870,9 +2564,14 @@ function splitMealSegments(cleaned: string): string[] {
       .replace(nounAnchoredRegex, '$1\n')
       .replace(desAnchoredRegex, '$1\n');
     for (const part of withBreaks.split('\n')) {
-      const trimmed = part.trim();
-      if (trimmed.length >= 2) {
-        segments.push(trimmed);
+      const stripped = stripLeadingVoiceHedges(part.trim());
+      if (stripped.length < 2) continue;
+      const subParts = splitUnpunctuatedMultiFoodClause(stripped);
+      for (const sub of subParts) {
+        const finalPart = stripLeadingVoiceHedges(sub);
+        if (finalPart.length >= 2) {
+          segments.push(finalPart);
+        }
       }
     }
   }
@@ -2311,11 +3010,14 @@ export function extractNutritionItemsLocally(
 
   if (!preCleaned) return [];
 
-  const fruitNormalized = normalizePhoneticFruits(preCleaned);
+  const speechRepaired = stripLeadingVoiceHedges(repairFrenchNutritionSpeech(preCleaned));
+  const fruitNormalized = normalizePhoneticFruits(speechRepaired);
   const segments = splitMealSegments(fruitNormalized);
   const extracted: ExtractedNutritionItem[] = [];
 
-  for (const segment of segments) {
+  for (const rawSegment of segments) {
+    const segment = stripLeadingVoiceHedges(rawSegment);
+    if (!segment) continue;
     const { marque, segmentForFood, scannedMatchedFood } = extractBrandFromSegment(segment, allFoods);
     const norm = normalizeText(segmentForFood).replace(/['’]/g, ' ');
     const match = findBestFoodMatch(norm, allFoods, marque || undefined) ?? (

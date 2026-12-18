@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yazio-pwa-v8';
+const CACHE_NAME = 'yazio-pwa-v9';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -55,6 +55,24 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Cache-first ultra-rapide pour les bundles hashés (JS, CSS, WASM)
+  if (url.pathname.includes('/assets/') && /\.(?:wasm|js|css)$/.test(url.pathname)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              cache.put(request, response.clone()).catch(() => undefined);
+            }
+            return response;
+          });
+        })
+      )
     );
     return;
   }

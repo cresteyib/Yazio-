@@ -64,7 +64,7 @@ function getSharedRecognition(): SpeechRecognitionInstance | null {
   instance.lang = 'fr-FR';
   instance.continuous = true;
   instance.interimResults = true;
-  instance.maxAlternatives = 1;
+  instance.maxAlternatives = 3;
   sharedRecognitionInstance = instance;
   return sharedRecognitionInstance;
 }
@@ -95,7 +95,7 @@ function mapSpeechErrorFr(code: string): string {
     case 'service-not-allowed':
       return 'Accès au microphone refusé. Autorisez le micro dans les réglages de votre navigateur.';
     case 'no-speech':
-      return 'Aucune parole détectée. Réessayez en parlant distinctement.';
+      return '';
     case 'audio-capture':
       return 'Aucun microphone détecté sur cet appareil.';
     case 'network':
@@ -103,8 +103,66 @@ function mapSpeechErrorFr(code: string): string {
     case 'aborted':
       return '';
     default:
-      return 'Impossible de capter votre voix. Réessayez ou tapez votre repas.';
+      return 'Impossible de capter votre voix. Réessayez ou activez l’audio direct gratuit.';
   }
+}
+
+const NUTRITION_SCORING_REGEX =
+  /\b(?:skyr|myrtill|gervais|bjorg|danone|yoplait|hipro|yopro|lactel|whey|quinoa|avocat|poulet|yaourt|petit[- ]suisse|flocons|avoine|banane|pomme|riz|oeuf|œuf)\b/i;
+
+function scoreTranscriptAlternative(text: string): number {
+  let score = 0;
+  if (/\d/.test(text)) score += 3;
+  if (/\b(?:g|gr|grammes?|ml|cl|kg|pi[èe]ces?|tranches?)\b/i.test(text)) score += 4;
+  if (NUTRITION_SCORING_REGEX.test(text)) score += 3;
+  return score;
+}
+
+function pickBestAlternative(res: SpeechRecognitionResultLike): string {
+  const bestDefault = res[0]?.transcript?.trim() ?? '';
+  if (!res.isFinal || res.length <= 1) {
+    return bestDefault;
+  }
+
+  let bestText = bestDefault;
+  let bestScore = scoreTranscriptAlternative(bestDefault) + (res[0]?.confidence ?? 0.5);
+
+  for (let i = 1; i < Math.min(3, res.length); i += 1) {
+    const candidate = res[i]?.transcript?.trim() ?? '';
+    if (!candidate) continue;
+    const score = scoreTranscriptAlternative(candidate) + (res[i]?.confidence ?? 0.3);
+    if (score > bestScore + 1.5) {
+      bestScore = score;
+      bestText = candidate;
+    }
+  }
+  return bestText;
+}
+
+function mergeCommittedAndSegment(prefix: string, nextSegment: string): string {
+  const p = prefix.trim();
+  const s = nextSegment.trim();
+  if (!p) return s;
+  if (!s) return p;
+
+  const pLower = p.toLowerCase();
+  const sLower = s.toLowerCase();
+  if (sLower.startsWith(pLower)) return s;
+  if (pLower.endsWith(sLower)) return p;
+
+  // Évite la duplication partielle aux bornes lors du redémarrage sur Android Chrome
+  const pWords = p.split(/\s+/);
+  const sWords = s.split(/\s+/);
+  const maxOverlap = Math.min(4, pWords.length, sWords.length);
+  for (let k = maxOverlap; k >= 1; k -= 1) {
+    const pTail = pWords.slice(-k).join(' ').toLowerCase();
+    const sHead = sWords.slice(0, k).join(' ').toLowerCase();
+    if (pTail === sHead) {
+      return [...pWords, ...sWords.slice(k)].join(' ');
+    }
+  }
+
+  return `${p}, ${s}`;
 }
 
 export interface StartListeningOptions {
@@ -122,21 +180,46 @@ export function useSpeechRecognition() {
 
   const cancelledRef = useRef(false);
   const activeListeningRef = useRef(false);
-  const latestTextRef = useRef('');
+  const shouldKeepListeningRef = useRef(false);
+  const committedTextRef = useRef('');
+  const latestSessionChunkRef = useRef('');
+  const latestCombinedRef = useRef('');
+  const restartTimerRef = useRef<number | null>(null);
+  const optionsRef = useRef<StartListeningOptions | undefined>(undefined);
+
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
 
   const stopListening = useCallback(() => {
+    shouldKeepListeningRef.current = false;
+    clearRestartTimer();
     const recognition = sharedRecognitionInstance;
-    if (!recognition || !activeListeningRef.current) return;
+    if (!recognition) return;
+    if (!activeListeningRef.current) {
+      setIsListening(false);
+      setInterimTranscript('');
+      const finalText = latestCombinedRef.current.trim();
+      if (!cancelledRef.current && finalText) {
+        optionsRef.current?.onComplete?.(finalText);
+      }
+      return;
+    }
     try {
       recognition.stop();
     } catch {
       // ignore if already stopped
     }
-  }, []);
+  }, [clearRestartTimer]);
 
   const cancelListening = useCallback(() => {
     cancelledRef.current = true;
+    shouldKeepListeningRef.current = false;
     activeListeningRef.current = false;
+    clearRestartTimer();
     setIsListening(false);
     setInterimTranscript('');
     const recognition = sharedRecognitionInstance;
@@ -146,12 +229,14 @@ export function useSpeechRecognition() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [clearRestartTimer]);
 
   useEffect(() => {
     return () => {
+      clearRestartTimer();
       if (activeListeningRef.current && sharedRecognitionInstance) {
         cancelledRef.current = true;
+        shouldKeepListeningRef.current = false;
         activeListeningRef.current = false;
         try {
           sharedRecognitionInstance.stop();
@@ -160,100 +245,144 @@ export function useSpeechRecognition() {
         }
       }
     };
-  }, []);
+  }, [clearRestartTimer]);
 
-  const startListening = useCallback((options?: StartListeningOptions) => {
-    const recognition = getSharedRecognition();
-    if (!recognition) {
-      setError('La dictée vocale n’est pas prise en charge par ce navigateur.');
-      return;
-    }
-
-    if (activeListeningRef.current) {
-      try {
-        recognition.stop();
-      } catch {
-        // ignore
+  const startListening = useCallback(
+    (options?: StartListeningOptions) => {
+      const recognition = getSharedRecognition();
+      if (!recognition) {
+        setError('La dictée vocale n’est pas prise en charge par ce navigateur.');
+        return;
       }
-    }
 
-    cancelledRef.current = false;
-    setError('');
-    setInterimTranscript('');
+      clearRestartTimer();
+      optionsRef.current = options;
 
-    const basePrefix = options?.initialText?.trim() ?? '';
-    latestTextRef.current = basePrefix;
-
-    recognition.lang = 'fr-FR';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      activeListeningRef.current = true;
-      setIsListening(true);
-      setMicGranted(true);
-      saveMicGrantedFlag(true);
-    };
-
-    recognition.onresult = (event: SpeechRecognitionEventLike) => {
-      const finals: string[] = [];
-      const interims: string[] = [];
-
-      for (let i = 0; i < event.results.length; i += 1) {
-        const res = event.results[i];
-        const part = res[0]?.transcript?.trim() ?? '';
-        if (!part) continue;
-        if (res.isFinal) {
-          finals.push(part);
-        } else {
-          interims.push(part);
+      if (activeListeningRef.current) {
+        shouldKeepListeningRef.current = false;
+        try {
+          recognition.stop();
+        } catch {
+          // ignore
         }
       }
 
-      const interimText = interims.join(' ').trim();
-      const spoken = [...finals, interimText].filter(Boolean).join(' ').trim();
-      const combined = [basePrefix, spoken].filter(Boolean).join(', ').trim();
-
-      latestTextRef.current = combined;
-      setInterimTranscript(interimText);
-
-      if (spoken) {
-        options?.onTranscript?.(combined);
-      }
-    };
-
-    recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-      const msg = mapSpeechErrorFr(event.error);
-      if (msg) setError(msg);
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setMicGranted(false);
-        saveMicGrantedFlag(false);
-      }
-      if (event.error === 'aborted') {
-        cancelledRef.current = true;
-      }
-    };
-
-    recognition.onend = () => {
-      activeListeningRef.current = false;
-      setIsListening(false);
+      cancelledRef.current = false;
+      shouldKeepListeningRef.current = true;
+      setError('');
       setInterimTranscript('');
 
-      const finalText = latestTextRef.current.trim();
-      if (!cancelledRef.current && finalText) {
-        options?.onComplete?.(finalText);
-      }
-    };
+      const basePrefix = options?.initialText?.trim() ?? '';
+      committedTextRef.current = basePrefix;
+      latestSessionChunkRef.current = '';
+      latestCombinedRef.current = basePrefix;
 
-    try {
-      recognition.start();
-    } catch {
-      activeListeningRef.current = false;
-      setIsListening(false);
-      setError('Impossible de démarrer le microphone. Réessayez.');
-    }
-  }, []);
+      recognition.lang = 'fr-FR';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
+
+      recognition.onstart = () => {
+        activeListeningRef.current = true;
+        setIsListening(true);
+        setMicGranted(true);
+        saveMicGrantedFlag(true);
+      };
+
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        const finals: string[] = [];
+        const interims: string[] = [];
+
+        for (let i = 0; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const part = res.isFinal
+            ? pickBestAlternative(res)
+            : res[0]?.transcript?.trim() ?? '';
+          if (!part) continue;
+          if (res.isFinal) {
+            finals.push(part);
+          } else {
+            interims.push(part);
+          }
+        }
+
+        const interimText = interims.join(' ').trim();
+        const sessionSpoken = [...finals, interimText].filter(Boolean).join(' ').trim();
+        latestSessionChunkRef.current = sessionSpoken;
+
+        const combined = mergeCommittedAndSegment(committedTextRef.current, sessionSpoken);
+        latestCombinedRef.current = combined;
+        setInterimTranscript(interimText);
+
+        if (sessionSpoken) {
+          optionsRef.current?.onTranscript?.(combined);
+        }
+      };
+
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          shouldKeepListeningRef.current = false;
+          setMicGranted(false);
+          saveMicGrantedFlag(false);
+        } else if (event.error === 'audio-capture' || event.error === 'network') {
+          shouldKeepListeningRef.current = false;
+        } else if (event.error === 'aborted') {
+          cancelledRef.current = true;
+          shouldKeepListeningRef.current = false;
+        }
+
+        const msg = mapSpeechErrorFr(event.error);
+        if (msg) setError(msg);
+      };
+
+      recognition.onend = () => {
+        activeListeningRef.current = false;
+
+        // Sur iOS Safari / Android Chrome, onend est déclenché après une pause respiratoire :
+        // on fige le segment prononcé et on relance l'écoute automatiquement tant que l'utilisateur n'a pas arrêté.
+        if (shouldKeepListeningRef.current && !cancelledRef.current) {
+          if (latestSessionChunkRef.current) {
+            committedTextRef.current = mergeCommittedAndSegment(
+              committedTextRef.current,
+              latestSessionChunkRef.current
+            );
+            latestCombinedRef.current = committedTextRef.current;
+            latestSessionChunkRef.current = '';
+          }
+          setInterimTranscript('');
+
+          restartTimerRef.current = window.setTimeout(() => {
+            if (!shouldKeepListeningRef.current || cancelledRef.current) return;
+            try {
+              recognition.start();
+            } catch {
+              shouldKeepListeningRef.current = false;
+              setIsListening(false);
+            }
+          }, 120);
+          return;
+        }
+
+        setIsListening(false);
+        setInterimTranscript('');
+
+        const finalText = latestCombinedRef.current.trim();
+        if (!cancelledRef.current && finalText) {
+          optionsRef.current?.onComplete?.(finalText);
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch {
+        activeListeningRef.current = false;
+        shouldKeepListeningRef.current = false;
+        setIsListening(false);
+        setError('Impossible de démarrer le microphone. Réessayez.');
+      }
+    },
+    [clearRestartTimer]
+  );
 
   return {
     isSupported,
