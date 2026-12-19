@@ -1,10 +1,12 @@
 import {
   prepareZXingModule,
+  purgeZXingModule,
   readBarcodes,
   type ReaderOptions,
   type ReadInputBarcodeFormat,
 } from 'zxing-wasm/reader';
 import zxingReaderWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
+import { isIOSDevice } from './mediaSession';
 
 const ZXING_FORMATS: ReadInputBarcodeFormat[] = [
   'EAN13',
@@ -68,6 +70,7 @@ function ensureEngineReady(): Promise<void> {
     })
       .then(() => undefined)
       .catch((err) => {
+        purgeZXingModule();
         wasmInitPromise = null;
         throw err;
       });
@@ -258,7 +261,7 @@ export async function decodeVideoFrame(
   return null;
 }
 
-async function fileToResizedImageData(file: File, maxEdge: number): Promise<ImageData | null> {
+async function fileToResizedCanvas(file: File, maxEdge: number): Promise<HTMLCanvasElement | null> {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
@@ -271,7 +274,7 @@ async function fileToResizedImageData(file: File, maxEdge: number): Promise<Imag
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       bitmap.close();
-      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return canvas;
     } catch {
       // Repli HTMLImageElement
     }
@@ -285,20 +288,23 @@ async function fileToResizedImageData(file: File, maxEdge: number): Promise<Imag
       el.onerror = () => reject(new Error('Image decode failed'));
       el.src = objectUrl;
     });
-    const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+    const scale = Math.min(
+      1,
+      maxEdge / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height)
+    );
     canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
     canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return canvas;
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
 }
 
 export async function decodeBarcodeFromFile(file: File): Promise<string | null> {
-  await ensureEngineReady();
-
+  // 1. Décodage direct du fichier via zxing-wasm
   try {
+    await ensureEngineReady();
     const directResults = await readBarcodes(file, FILE_READER_OPTIONS);
     for (const res of directResults) {
       if (!res.text) continue;
@@ -308,18 +314,45 @@ export async function decodeBarcodeFromFile(file: File): Promise<string | null> 
       }
     }
   } catch {
-    // Repli sur ImageData redimensionné (photos HEIC/12MP iPhone)
+    // Repli sur canvas redimensionné (HEIC / photos 12-48 MP iPhone)
   }
 
-  const resized = await fileToResizedImageData(file, 1280);
-  if (!resized) return null;
+  // 2. Replis multi-échelles (1600 px puis 1024 px) avec détecteur natif + zxing-wasm
+  const nativeDetector = await getNativeDetector();
+  for (const maxEdge of [1600, 1024]) {
+    const canvas = await fileToResizedCanvas(file, maxEdge);
+    if (!canvas) continue;
 
-  const fallbackResults = await readBarcodes(resized, FILE_READER_OPTIONS);
-  for (const res of fallbackResults) {
-    if (!res.text) continue;
-    const normalized = normalizeScannedBarcode(res.text);
-    if (isValidRetailBarcode(normalized, res.format)) {
-      return normalized;
+    if (nativeDetector) {
+      try {
+        const nativeResults = await nativeDetector.detect(canvas);
+        for (const hit of nativeResults) {
+          if (!hit.rawValue) continue;
+          const normalized = normalizeScannedBarcode(hit.rawValue);
+          if (isValidRetailBarcode(normalized, hit.format)) {
+            return normalized;
+          }
+        }
+      } catch {
+        // Poursuivre avec zxing-wasm
+      }
+    }
+
+    try {
+      await ensureEngineReady();
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) continue;
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const fallbackResults = await readBarcodes(imageData, FILE_READER_OPTIONS);
+      for (const res of fallbackResults) {
+        if (!res.text) continue;
+        const normalized = normalizeScannedBarcode(res.text);
+        if (isValidRetailBarcode(normalized, res.format)) {
+          return normalized;
+        }
+      }
+    } catch {
+      // Essayer l'échelle suivante
     }
   }
 
@@ -333,6 +366,11 @@ export function playScanSuccessFeedback(): void {
     }
   } catch {
     // ignore vibration errors
+  }
+
+  // Évite de basculer AVAudioSession iOS en mode Playback (ce qui fige ensuite webkitSpeechRecognition)
+  if (isIOSDevice()) {
+    return;
   }
 
   try {
@@ -356,6 +394,6 @@ export function playScanSuccessFeedback(): void {
       void ctx.close().catch(() => undefined);
     }, 180);
   } catch {
-    // AudioContext bloqué sur iOS en mode silencieux
+    // AudioContext bloqué en mode silencieux
   }
 }

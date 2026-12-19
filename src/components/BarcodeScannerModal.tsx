@@ -23,6 +23,13 @@ import {
   warmupBarcodeEngine,
 } from '../utils/barcodeEngine';
 import { cacheBarcodeProduct, lookupBarcodeProduct } from '../utils/barcodeLookup';
+import {
+  describeMediaPermissionError,
+  getUserMediaWithFallback,
+  isIOSDevice,
+  registerCameraReleaser,
+  releaseActiveMic,
+} from '../utils/mediaSession';
 import { MEAL_META } from '../utils/nutrition';
 
 interface BarcodeScannerModalProps {
@@ -80,11 +87,11 @@ export function BarcodeScannerModal({
   const [manualCode, setManualCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'idle' | 'starting' | 'active' | 'unavailable'>('idle');
+  const [cameraErrorMsg, setCameraErrorMsg] = useState('');
   const [camGranted, setCamGranted] = useState<boolean>(loadCamGrantedFlag);
   const [nativeFastPath, setNativeFastPath] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [lastScannedCode, setLastScannedCode] = useState('');
-  const [retryCounter, setRetryCounter] = useState(0);
 
   // Contrôles pro caméra (torche, zoom, focus tactile)
   const [torchSupported, setTorchSupported] = useState(false);
@@ -106,10 +113,12 @@ export function BarcodeScannerModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const captureInputRef = useRef<HTMLInputElement | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const scanLoopActiveRef = useRef(false);
   const decodingRef = useRef(false);
   const fetchingRef = useRef(false);
+  const startSeqRef = useRef(0);
   const cooldownRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   const allFoodsRef = useRef(allFoods);
@@ -134,7 +143,57 @@ export function BarcodeScannerModal({
     });
   }, []);
 
+  const stopCamera = useCallback(() => {
+    startSeqRef.current += 1;
+    scanLoopActiveRef.current = false;
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+
+    const stream = streamRef.current;
+    streamRef.current = null;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try {
+          const caps = (track.getCapabilities?.() ?? {}) as ExtendedTrackCapabilities;
+          if (caps.torch) {
+            void track
+              .applyConstraints({
+                advanced: [{ torch: false } as unknown as MediaTrackConstraintSet],
+              })
+              .catch(() => undefined);
+          }
+        } catch {
+          // ignore
+        }
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
+    }
+    setTorchEnabled(false);
+
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+      } catch {
+        // ignore
+      }
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
   const pauseCamera = useCallback(() => {
+    // Sur iOS Safari / PWA, garder un MediaStream muet en tâche de fond peut verrouiller
+    // la caméra ou bloquer le microphone (AVAudioSession). On libère donc proprement la piste.
+    if (isIOSDevice()) {
+      stopCamera();
+      return;
+    }
+
     scanLoopActiveRef.current = false;
     if (rafIdRef.current !== null) {
       window.cancelAnimationFrame(rafIdRef.current);
@@ -164,31 +223,7 @@ export function BarcodeScannerModal({
     if (videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
     }
-  }, []);
-
-  const stopCamera = useCallback(() => {
-    scanLoopActiveRef.current = false;
-    if (rafIdRef.current !== null) {
-      window.cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
-    }
-
-    const stream = streamRef.current;
-    streamRef.current = null;
-    if (stream) {
-      stream.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      });
-    }
-
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
+  }, [stopCamera]);
 
   const handleLookupCode = useCallback(
     async (rawCode: string) => {
@@ -230,34 +265,59 @@ export function BarcodeScannerModal({
     [pauseCamera]
   );
 
-  // Libération définitive uniquement au déchargement complet de la page
-  useEffect(() => {
-    const handlePageHide = () => {
-      stopCamera();
-    };
-    window.addEventListener('pagehide', handlePageHide);
-    return () => {
-      window.removeEventListener('pagehide', handlePageHide);
-      stopCamera();
-    };
-  }, [stopCamera]);
+  const setupTrackControls = useCallback((track: MediaStreamTrack) => {
+    try {
+      const caps = (track.getCapabilities?.() ?? {}) as ExtendedTrackCapabilities;
+      setTorchSupported(Boolean(caps.torch));
 
-  // Démarrage unique de la caméra arrière HD + boucle rAF ~20 FPS
-  useEffect(() => {
-    if (!isOpen || scanTab !== 'camera') {
-      const t = window.setTimeout(() => pauseCamera(), 0);
-      return () => window.clearTimeout(t);
+      if (caps.focusMode?.includes('continuous')) {
+        void track
+          .applyConstraints({
+            advanced: [{ focusMode: 'continuous' } as unknown as MediaTrackConstraintSet],
+          })
+          .catch(() => undefined);
+      }
+
+      if (
+        caps.zoom &&
+        typeof caps.zoom.min === 'number' &&
+        typeof caps.zoom.max === 'number' &&
+        caps.zoom.max > caps.zoom.min
+      ) {
+        const minZ = caps.zoom.min;
+        const maxZ = caps.zoom.max;
+        const levels = Array.from(
+          new Set(
+            [1, 1.5, 2].map((z) =>
+              Math.round(Math.min(maxZ, Math.max(minZ, z)) * 10) / 10
+            )
+          )
+        );
+        setZoomLevels(levels.length > 1 ? levels : []);
+        const currentSettings = (track.getSettings?.() ?? {}) as { zoom?: number };
+        setActiveZoom(currentSettings.zoom ?? levels[0] ?? 1);
+      } else {
+        setZoomLevels([]);
+      }
+    } catch {
+      setTorchSupported(false);
+      setZoomLevels([]);
     }
+  }, []);
 
-    let cancelled = false;
-
-    const startScanLoop = () => {
+  const startScanLoop = useCallback(
+    (seqId: number) => {
       scanLoopActiveRef.current = true;
       let frameCount = 0;
       let lastTick = 0;
 
       const step = () => {
-        if (cancelled || !scanLoopActiveRef.current || !isOpenRef.current || scanTabRef.current !== 'camera') {
+        if (
+          startSeqRef.current !== seqId ||
+          !scanLoopActiveRef.current ||
+          !isOpenRef.current ||
+          scanTabRef.current !== 'camera'
+        ) {
           return;
         }
 
@@ -273,7 +333,12 @@ export function BarcodeScannerModal({
 
           void decodeVideoFrame(video, canvas, useFullFrame)
             .then((decoded) => {
-              if (!decoded || cancelled || !scanLoopActiveRef.current || !isOpenRef.current) {
+              if (
+                !decoded ||
+                startSeqRef.current !== seqId ||
+                !scanLoopActiveRef.current ||
+                !isOpenRef.current
+              ) {
                 return;
               }
               const cd = cooldownRef.current;
@@ -298,74 +363,48 @@ export function BarcodeScannerModal({
         window.cancelAnimationFrame(rafIdRef.current);
       }
       rafIdRef.current = window.requestAnimationFrame(step);
-    };
+    },
+    [handleLookupCode, pauseCamera]
+  );
 
-    const setupTrackControls = (track: MediaStreamTrack) => {
-      try {
-        const caps = (track.getCapabilities?.() ?? {}) as ExtendedTrackCapabilities;
-        setTorchSupported(Boolean(caps.torch));
-
-        if (caps.focusMode?.includes('continuous')) {
-          void track
-            .applyConstraints({
-              advanced: [{ focusMode: 'continuous' } as unknown as MediaTrackConstraintSet],
-            })
-            .catch(() => undefined);
-        }
-
-        if (
-          caps.zoom &&
-          typeof caps.zoom.min === 'number' &&
-          typeof caps.zoom.max === 'number' &&
-          caps.zoom.max > caps.zoom.min
-        ) {
-          const minZ = caps.zoom.min;
-          const maxZ = caps.zoom.max;
-          const levels = Array.from(
-            new Set(
-              [1, 1.5, 2].map((z) =>
-                Math.round(Math.min(maxZ, Math.max(minZ, z)) * 10) / 10
-              )
-            )
-          );
-          setZoomLevels(levels.length > 1 ? levels : []);
-          const currentSettings = (track.getSettings?.() ?? {}) as { zoom?: number };
-          setActiveZoom(currentSettings.zoom ?? levels[0] ?? 1);
-        } else {
-          setZoomLevels([]);
-        }
-      } catch {
-        setTorchSupported(false);
-        setZoomLevels([]);
-      }
-    };
-
-    const timer = window.setTimeout(async () => {
-      if (cancelled || !isOpenRef.current || scanTabRef.current !== 'camera') return;
+  const startCamera = useCallback(
+    async (forceRestart: boolean = false) => {
       const video = videoRef.current;
-      if (!video) return;
+      if (!video || !isOpenRef.current || scanTabRef.current !== 'camera') return;
+
+      const seqId = ++startSeqRef.current;
+      releaseActiveMic();
 
       void warmupBarcodeEngine().then(() => {
-        if (!cancelled) {
+        if (startSeqRef.current === seqId) {
           setNativeFastPath(isNativeBarcodeDetectorActive());
         }
       });
 
       const existing = streamRef.current;
-      const liveTrack = existing?.getVideoTracks().find((t) => t.readyState === 'live');
-      if (existing && liveTrack) {
+      const liveTrack = existing
+        ?.getVideoTracks()
+        .find((t) => t.readyState === 'live' && !t.muted);
+
+      if (!forceRestart && !isIOSDevice() && existing && liveTrack) {
         try {
           existing.getVideoTracks().forEach((t) => {
             t.enabled = true;
           });
+          video.playsInline = true;
+          video.muted = true;
+          video.autoplay = true;
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('webkit-playsinline', 'true');
           if (video.srcObject !== existing) {
             video.srcObject = existing;
           }
-          await video.play();
-          if (!cancelled && isOpenRef.current && scanTabRef.current === 'camera') {
+          await video.play().catch(() => undefined);
+          if (startSeqRef.current === seqId && isOpenRef.current && scanTabRef.current === 'camera') {
             setupTrackControls(liveTrack);
+            setCameraErrorMsg('');
             setCameraStatus('active');
-            startScanLoop();
+            startScanLoop(seqId);
           }
           return;
         } catch {
@@ -375,31 +414,49 @@ export function BarcodeScannerModal({
         stopCamera();
       }
 
-      if (cancelled) return;
+      if (startSeqRef.current !== seqId) return;
+      setCameraErrorMsg('');
       setCameraStatus('starting');
 
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('CAMERA_UNSUPPORTED');
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1920, min: 640 },
-            height: { ideal: 1080, min: 480 },
+        const stream = await getUserMediaWithFallback([
+          {
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
           },
-          audio: false,
-        });
+          {
+            video: { facingMode: 'environment' },
+            audio: false,
+          },
+          {
+            video: true,
+            audio: false,
+          },
+        ]);
 
-        if (cancelled || !isOpenRef.current || scanTabRef.current !== 'camera') {
-          streamRef.current = stream;
-          pauseCamera();
+        if (startSeqRef.current !== seqId || !isOpenRef.current || scanTabRef.current !== 'camera') {
+          stream.getTracks().forEach((t) => {
+            try {
+              t.stop();
+            } catch {
+              // ignore
+            }
+          });
           return;
         }
 
         streamRef.current = stream;
+        video.playsInline = true;
+        video.muted = true;
+        video.autoplay = true;
+        video.setAttribute('playsinline', 'true');
+        video.setAttribute('webkit-playsinline', 'true');
         video.srcObject = stream;
-        await video.play();
+        await video.play().catch(() => undefined);
 
         const primaryTrack = stream.getVideoTracks()[0];
         if (primaryTrack) {
@@ -408,22 +465,62 @@ export function BarcodeScannerModal({
 
         saveCamGrantedFlag(true);
         setCamGranted(true);
+        setCameraErrorMsg('');
         setCameraStatus('active');
-        startScanLoop();
-      } catch {
-        if (!cancelled) {
-          saveCamGrantedFlag(false);
-          setCamGranted(false);
+        startScanLoop(seqId);
+      } catch (err) {
+        if (startSeqRef.current === seqId) {
+          const isPermissionErr =
+            err &&
+            typeof err === 'object' &&
+            'name' in err &&
+            ((err as { name?: string }).name === 'NotAllowedError' ||
+              (err as { name?: string }).name === 'PermissionDeniedError');
+          if (isPermissionErr) {
+            saveCamGrantedFlag(false);
+            setCamGranted(false);
+          }
+          setCameraErrorMsg(describeMediaPermissionError(err, 'camera'));
           setCameraStatus('unavailable');
         }
       }
-    }, 30);
+    },
+    [setupTrackControls, startScanLoop, stopCamera]
+  );
+
+  // Libération coordonnée caméra/micro et au déchargement de la page
+  useEffect(() => {
+    const unregister = registerCameraReleaser(stopCamera);
+    const handlePageHide = () => {
+      stopCamera();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      unregister();
+      window.removeEventListener('pagehide', handlePageHide);
+      stopCamera();
+    };
+  }, [stopCamera]);
+
+  // Démarrage direct à l'ouverture de l'onglet Caméra (sans délai inutile)
+  useEffect(() => {
+    if (!isOpen || scanTab !== 'camera') {
+      const pauseTimer = window.setTimeout(() => {
+        pauseCamera();
+      }, 0);
+      return () => {
+        window.clearTimeout(pauseTimer);
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      void startCamera(false);
+    }, 0);
 
     return () => {
-      cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isOpen, scanTab, retryCounter, pauseCamera, stopCamera, handleLookupCode]);
+  }, [isOpen, scanTab, pauseCamera, startCamera]);
 
   const handleClose = () => {
     setErrorMsg('');
@@ -519,7 +616,9 @@ export function BarcodeScannerModal({
         'Aucun code-barres lisible détecté sur cette image. Essayez une photo plus nette ou saisissez le code EAN-13.'
       );
     } finally {
+      e.target.value = '';
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (captureInputRef.current) captureInputRef.current.value = '';
     }
   };
 
@@ -637,18 +736,19 @@ export function BarcodeScannerModal({
         <div className={scanTab === 'camera' ? 'mb-4' : 'hidden'}>
           <div
             onClick={cameraStatus === 'active' ? handleTapFocus : undefined}
-            className="relative rounded-2xl overflow-hidden min-h-[240px] flex flex-col items-center justify-center select-none"
+            className="relative rounded-2xl overflow-hidden min-h-[250px] flex flex-col items-center justify-center select-none"
             style={{ backgroundColor: '#090D12', border: '1px solid var(--border-color)' }}
           >
+            {/* Vidéo toujours montée à dimensions réelles pour éviter le blocage autoplay/lecture sur iOS Safari */}
             <video
               ref={videoRef}
               autoPlay
               playsInline
               muted
               className={
-                cameraStatus === 'active'
-                  ? 'w-full h-[250px] object-cover block'
-                  : 'w-full h-0 opacity-0 pointer-events-none'
+                cameraStatus === 'unavailable'
+                  ? 'hidden'
+                  : 'w-full h-[250px] object-cover block bg-[#090D12]'
               }
             />
 
@@ -723,10 +823,10 @@ export function BarcodeScannerModal({
               </>
             )}
 
-            {cameraStatus === 'starting' && (
-              <div className="p-6 text-center">
+            {(cameraStatus === 'starting' || cameraStatus === 'idle') && (
+              <div className="absolute inset-0 bg-[#090D12]/90 flex flex-col items-center justify-center p-6 text-center">
                 <Loader2 className="w-7 h-7 animate-spin mx-auto mb-2 text-emerald-400" />
-                <p className="text-xs text-slate-300">Activation de la caméra Full HD...</p>
+                <p className="text-xs text-slate-300">Activation de la caméra arrière...</p>
               </div>
             )}
 
@@ -734,31 +834,37 @@ export function BarcodeScannerModal({
               <div className="p-5 text-center space-y-3">
                 <Camera className="w-8 h-8 mx-auto text-slate-400" />
                 <div>
-                  <p className="text-sm font-semibold text-white">Caméra indisponible sur cet appareil</p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Autorisez la caméra dans Safari ou utilisez l’import photo / la saisie du code EAN-13.
+                  <p className="text-sm font-semibold text-white">Accès caméra impossible</p>
+                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                    {cameraErrorMsg ||
+                      'Autorisez la caméra dans Safari ou utilisez « Prendre une photo » / la saisie du code EAN-13.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 justify-center">
                   <button
                     type="button"
-                    onClick={() => setRetryCounter((c) => c + 1)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-slate-700"
+                    onClick={() => void startCamera(true)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-slate-700 active:scale-95 transition-transform"
                   >
-                    Réessayer
+                    Réessayer / Autoriser
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setScanTab('photo')}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
+                  <label
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer active:scale-95 transition-transform"
                     style={{ backgroundColor: 'var(--accent-blue)' }}
                   >
-                    Importer une photo
-                  </button>
+                    Prendre une photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handlePhotoUpload}
+                      className="sr-only"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => setScanTab('manual')}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white active:scale-95 transition-transform"
                     style={{ backgroundColor: 'var(--accent-emerald)' }}
                   >
                     Saisir EAN-13
@@ -780,21 +886,45 @@ export function BarcodeScannerModal({
           )}
         </div>
 
-        {/* Contenu Photo Galerie */}
+        {/* Contenu Photo (Appareil natif + Galerie compatible iOS PWA) */}
         {scanTab === 'photo' && (
-          <div className="mb-4">
+          <div className="mb-4 grid grid-cols-2 gap-2.5">
             <label
-              className="flex flex-col items-center justify-center gap-2.5 p-6 rounded-2xl border-2 border-dashed cursor-pointer text-center transition-colors"
+              className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed cursor-pointer text-center transition-transform active:scale-[0.98]"
               style={{
                 borderColor: 'var(--accent-emerald)',
                 backgroundColor: 'var(--accent-emerald-soft)',
               }}
             >
-              <ImagePlus className="w-8 h-8" style={{ color: 'var(--accent-emerald)' }} />
+              <Camera className="w-7 h-7" style={{ color: 'var(--accent-emerald)' }} />
               <div>
-                <p className="text-sm font-bold">Choisir une photo de code-barres</p>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                  Galerie iPhone ou appareil photo (EAN-13, EAN-8, UPC, DataBar, QR)
+                <p className="text-xs font-bold">Prendre une photo</p>
+                <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  Appareil photo natif
+                </p>
+              </div>
+              <input
+                ref={captureInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handlePhotoUpload}
+                className="sr-only"
+              />
+            </label>
+
+            <label
+              className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed cursor-pointer text-center transition-transform active:scale-[0.98]"
+              style={{
+                borderColor: 'var(--accent-blue)',
+                backgroundColor: 'var(--accent-blue-soft)',
+              }}
+            >
+              <ImagePlus className="w-7 h-7" style={{ color: 'var(--accent-blue)' }} />
+              <div>
+                <p className="text-xs font-bold">Galerie photos</p>
+                <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  EAN-13, EAN-8, UPC, QR
                 </p>
               </div>
               <input
@@ -802,7 +932,7 @@ export function BarcodeScannerModal({
                 type="file"
                 accept="image/*"
                 onChange={handlePhotoUpload}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           </div>
@@ -876,7 +1006,7 @@ export function BarcodeScannerModal({
                 onClick={() => {
                   setNotFoundCode(null);
                   setErrorMsg('');
-                  setRetryCounter((c) => c + 1);
+                  void startCamera(true);
                 }}
                 className="shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-semibold yazio-surface"
                 style={{ color: 'var(--accent-emerald)', border: '1px solid var(--border-color)' }}

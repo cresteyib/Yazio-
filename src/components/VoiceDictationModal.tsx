@@ -155,6 +155,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
   );
 
   const requestSeqRef = useRef(0);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const speech = useSpeechRecognition();
   const audioRecorder = useAudioRecorder();
@@ -792,17 +793,35 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
           )}
 
           {!canUseMic && (
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              La capture micro n’est pas disponible sur ce navigateur (saisie texte possible ci-dessous).
-            </p>
+            <div className="space-y-2">
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                La capture micro n’est pas disponible sur ce navigateur. Utilisez le micro du clavier iPhone ci-dessous.
+              </p>
+              <button
+                type="button"
+                onClick={() => textareaRef.current?.focus()}
+                className="px-3 py-1.5 rounded-xl text-[11px] font-bold yazio-surface"
+                style={{ color: 'var(--accent-blue)', border: '1px solid var(--border-color)' }}
+              >
+                Dicter avec le micro du clavier
+              </button>
+            </div>
           )}
 
           {micError && (
             <div
-              className="p-2.5 rounded-xl text-[11px] font-semibold text-left"
+              className="p-2.5 rounded-xl text-[11px] font-semibold text-left space-y-2"
               style={{ backgroundColor: 'var(--accent-danger-soft)', color: 'var(--accent-danger)' }}
             >
-              {micError}
+              <p className="leading-relaxed">{micError}</p>
+              <button
+                type="button"
+                onClick={() => textareaRef.current?.focus()}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent-blue)' }}
+              >
+                Dicter avec le micro du clavier
+              </button>
             </div>
           )}
         </div>
@@ -835,6 +854,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
           </div>
 
           <textarea
+            ref={textareaRef}
             rows={3}
             value={transcript}
             onChange={(e) => handleTextChange(e.target.value)}

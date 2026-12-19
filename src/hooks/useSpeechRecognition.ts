@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  isIOSDevice,
+  isStandalonePWA,
+  registerMicReleaser,
+  releaseActiveCamera,
+} from '../utils/mediaSession';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -42,9 +48,7 @@ interface SpeechRecognitionInstance extends EventTarget {
 type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
 
 const MIC_GRANTED_STORAGE_KEY = 'yazio_mic_granted_v1';
-
-// Instance singleton persistante afin d'éviter toute nouvelle demande d'autorisation micro
-let sharedRecognitionInstance: SpeechRecognitionInstance | null = null;
+const MAX_EMPTY_RESTARTS = 3;
 
 function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -53,20 +57,6 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null 
     webkitSpeechRecognition?: SpeechRecognitionConstructor;
   };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-function getSharedRecognition(): SpeechRecognitionInstance | null {
-  if (sharedRecognitionInstance) return sharedRecognitionInstance;
-  const Ctor = getSpeechRecognitionConstructor();
-  if (!Ctor) return null;
-
-  const instance = new Ctor();
-  instance.lang = 'fr-FR';
-  instance.continuous = true;
-  instance.interimResults = true;
-  instance.maxAlternatives = 3;
-  sharedRecognitionInstance = instance;
-  return sharedRecognitionInstance;
 }
 
 function loadMicGrantedFlag(): boolean {
@@ -90,20 +80,24 @@ function saveMicGrantedFlag(granted: boolean): void {
 }
 
 function mapSpeechErrorFr(code: string): string {
+  const standaloneIos = isIOSDevice() && isStandalonePWA();
   switch (code) {
     case 'not-allowed':
     case 'service-not-allowed':
-      return 'Accès au microphone refusé. Autorisez le micro dans les réglages de votre navigateur.';
+      if (standaloneIos) {
+        return 'Accès au micro bloqué sur iPhone en mode écran d’accueil. Vérifiez Réglages iOS > Safari > Microphone > Autoriser, ouvrez dans Safari ou utilisez le micro du clavier iPhone.';
+      }
+      return 'Accès au microphone refusé. Sur iPhone : touchez aA / réglages du site > Microphone > Autoriser (et activez Dictée dans Réglages > Clavier), ou utilisez le micro du clavier.';
     case 'no-speech':
       return '';
     case 'audio-capture':
-      return 'Aucun microphone détecté sur cet appareil.';
+      return 'Aucun microphone détecté ou micro occupé par une autre application.';
     case 'network':
       return 'La dictée vocale nécessite une connexion active.';
     case 'aborted':
       return '';
     default:
-      return 'Impossible de capter votre voix. Réessayez ou activez l’audio direct gratuit.';
+      return 'Impossible de capter votre voix. Réessayez ou utilisez le micro du clavier.';
   }
 }
 
@@ -171,6 +165,23 @@ export interface StartListeningOptions {
   onComplete?: (finalText: string) => void;
 }
 
+function detachAndAbort(instance: SpeechRecognitionInstance | null): void {
+  if (!instance) return;
+  instance.onstart = null;
+  instance.onresult = null;
+  instance.onerror = null;
+  instance.onend = null;
+  try {
+    instance.abort();
+  } catch {
+    try {
+      instance.stop();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function useSpeechRecognition() {
   const [isSupported] = useState<boolean>(() => getSpeechRecognitionConstructor() !== null);
   const [isListening, setIsListening] = useState(false);
@@ -178,9 +189,11 @@ export function useSpeechRecognition() {
   const [interimTranscript, setInterimTranscript] = useState('');
   const [error, setError] = useState('');
 
+  const activeRecognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const cancelledRef = useRef(false);
-  const activeListeningRef = useRef(false);
   const shouldKeepListeningRef = useRef(false);
+  const hadFatalErrorRef = useRef(false);
+  const emptyRestartCountRef = useRef(0);
   const committedTextRef = useRef('');
   const latestSessionChunkRef = useRef('');
   const latestCombinedRef = useRef('');
@@ -197,9 +210,8 @@ export function useSpeechRecognition() {
   const stopListening = useCallback(() => {
     shouldKeepListeningRef.current = false;
     clearRestartTimer();
-    const recognition = sharedRecognitionInstance;
-    if (!recognition) return;
-    if (!activeListeningRef.current) {
+    const recognition = activeRecognitionRef.current;
+    if (!recognition) {
       setIsListening(false);
       setInterimTranscript('');
       const finalText = latestCombinedRef.current.trim();
@@ -211,64 +223,59 @@ export function useSpeechRecognition() {
     try {
       recognition.stop();
     } catch {
-      // ignore if already stopped
+      detachAndAbort(recognition);
+      activeRecognitionRef.current = null;
+      setIsListening(false);
+      setInterimTranscript('');
     }
   }, [clearRestartTimer]);
 
   const cancelListening = useCallback(() => {
     cancelledRef.current = true;
     shouldKeepListeningRef.current = false;
-    activeListeningRef.current = false;
     clearRestartTimer();
     setIsListening(false);
     setInterimTranscript('');
-    const recognition = sharedRecognitionInstance;
-    if (!recognition) return;
-    try {
-      recognition.stop();
-    } catch {
-      // ignore
-    }
+    const recognition = activeRecognitionRef.current;
+    activeRecognitionRef.current = null;
+    detachAndAbort(recognition);
   }, [clearRestartTimer]);
 
   useEffect(() => {
+    const unregister = registerMicReleaser(cancelListening);
     return () => {
+      unregister();
       clearRestartTimer();
-      if (activeListeningRef.current && sharedRecognitionInstance) {
-        cancelledRef.current = true;
-        shouldKeepListeningRef.current = false;
-        activeListeningRef.current = false;
-        try {
-          sharedRecognitionInstance.stop();
-        } catch {
-          // ignore
-        }
-      }
+      const recognition = activeRecognitionRef.current;
+      activeRecognitionRef.current = null;
+      detachAndAbort(recognition);
     };
-  }, [clearRestartTimer]);
+  }, [cancelListening, clearRestartTimer]);
 
   const startListening = useCallback(
     (options?: StartListeningOptions) => {
-      const recognition = getSharedRecognition();
-      if (!recognition) {
+      const Ctor = getSpeechRecognitionConstructor();
+      if (!Ctor) {
         setError('La dictée vocale n’est pas prise en charge par ce navigateur.');
         return;
       }
 
+      // Libère la caméra immédiatement pour éviter le deadlock AVAudioSession sur iOS
+      releaseActiveCamera();
       clearRestartTimer();
       optionsRef.current = options;
 
-      if (activeListeningRef.current) {
-        shouldKeepListeningRef.current = false;
-        try {
-          recognition.stop();
-        } catch {
-          // ignore
-        }
+      // Nettoie toute instance précédente au lieu de réutiliser un singleton potentiellement figé sur iOS
+      if (activeRecognitionRef.current) {
+        detachAndAbort(activeRecognitionRef.current);
+        activeRecognitionRef.current = null;
       }
 
+      const ios = isIOSDevice();
       cancelledRef.current = false;
-      shouldKeepListeningRef.current = true;
+      hadFatalErrorRef.current = false;
+      emptyRestartCountRef.current = 0;
+      shouldKeepListeningRef.current = !ios;
       setError('');
       setInterimTranscript('');
 
@@ -277,108 +284,138 @@ export function useSpeechRecognition() {
       latestSessionChunkRef.current = '';
       latestCombinedRef.current = basePrefix;
 
-      recognition.lang = 'fr-FR';
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 3;
+      const launchInstance = () => {
+        const recognition = new Ctor();
+        recognition.lang = 'fr-FR';
+        // Sur iOS Safari, continuous=false sans auto-restart évite les blocages SFSpeechRecognizer
+        recognition.continuous = !ios;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = ios ? 1 : 3;
 
-      recognition.onstart = () => {
-        activeListeningRef.current = true;
-        setIsListening(true);
-        setMicGranted(true);
-        saveMicGrantedFlag(true);
-      };
+        activeRecognitionRef.current = recognition;
 
-      recognition.onresult = (event: SpeechRecognitionEventLike) => {
-        const finals: string[] = [];
-        const interims: string[] = [];
+        recognition.onstart = () => {
+          if (activeRecognitionRef.current !== recognition) return;
+          setIsListening(true);
+          setMicGranted(true);
+          saveMicGrantedFlag(true);
+        };
 
-        for (let i = 0; i < event.results.length; i += 1) {
-          const res = event.results[i];
-          const part = res.isFinal
-            ? pickBestAlternative(res)
-            : res[0]?.transcript?.trim() ?? '';
-          if (!part) continue;
-          if (res.isFinal) {
-            finals.push(part);
-          } else {
-            interims.push(part);
+        recognition.onresult = (event: SpeechRecognitionEventLike) => {
+          if (activeRecognitionRef.current !== recognition) return;
+          const finals: string[] = [];
+          const interims: string[] = [];
+
+          for (let i = 0; i < event.results.length; i += 1) {
+            const res = event.results[i];
+            const part = res.isFinal
+              ? pickBestAlternative(res)
+              : res[0]?.transcript?.trim() ?? '';
+            if (!part) continue;
+            if (res.isFinal) {
+              finals.push(part);
+            } else {
+              interims.push(part);
+            }
           }
-        }
 
-        const interimText = interims.join(' ').trim();
-        const sessionSpoken = [...finals, interimText].filter(Boolean).join(' ').trim();
-        latestSessionChunkRef.current = sessionSpoken;
+          const interimText = interims.join(' ').trim();
+          const sessionSpoken = [...finals, interimText].filter(Boolean).join(' ').trim();
+          latestSessionChunkRef.current = sessionSpoken;
 
-        const combined = mergeCommittedAndSegment(committedTextRef.current, sessionSpoken);
-        latestCombinedRef.current = combined;
-        setInterimTranscript(interimText);
-
-        if (sessionSpoken) {
-          optionsRef.current?.onTranscript?.(combined);
-        }
-      };
-
-      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          shouldKeepListeningRef.current = false;
-          setMicGranted(false);
-          saveMicGrantedFlag(false);
-        } else if (event.error === 'audio-capture' || event.error === 'network') {
-          shouldKeepListeningRef.current = false;
-        } else if (event.error === 'aborted') {
-          cancelledRef.current = true;
-          shouldKeepListeningRef.current = false;
-        }
-
-        const msg = mapSpeechErrorFr(event.error);
-        if (msg) setError(msg);
-      };
-
-      recognition.onend = () => {
-        activeListeningRef.current = false;
-
-        // Sur iOS Safari / Android Chrome, onend est déclenché après une pause respiratoire :
-        // on fige le segment prononcé et on relance l'écoute automatiquement tant que l'utilisateur n'a pas arrêté.
-        if (shouldKeepListeningRef.current && !cancelledRef.current) {
-          if (latestSessionChunkRef.current) {
-            committedTextRef.current = mergeCommittedAndSegment(
-              committedTextRef.current,
-              latestSessionChunkRef.current
-            );
-            latestCombinedRef.current = committedTextRef.current;
-            latestSessionChunkRef.current = '';
+          if (sessionSpoken) {
+            emptyRestartCountRef.current = 0;
           }
+
+          const combined = mergeCommittedAndSegment(committedTextRef.current, sessionSpoken);
+          latestCombinedRef.current = combined;
+          setInterimTranscript(interimText);
+
+          if (sessionSpoken) {
+            optionsRef.current?.onTranscript?.(combined);
+          }
+        };
+
+        recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+          if (activeRecognitionRef.current !== recognition) return;
+
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            hadFatalErrorRef.current = true;
+            shouldKeepListeningRef.current = false;
+            setMicGranted(false);
+            saveMicGrantedFlag(false);
+          } else if (event.error === 'audio-capture' || event.error === 'network') {
+            hadFatalErrorRef.current = true;
+            shouldKeepListeningRef.current = false;
+          } else if (event.error === 'aborted') {
+            cancelledRef.current = true;
+            shouldKeepListeningRef.current = false;
+          } else if (event.error !== 'no-speech') {
+            hadFatalErrorRef.current = true;
+            shouldKeepListeningRef.current = false;
+          }
+
+          const msg = mapSpeechErrorFr(event.error);
+          if (msg) setError(msg);
+        };
+
+        recognition.onend = () => {
+          if (activeRecognitionRef.current !== recognition) return;
+          activeRecognitionRef.current = null;
+
+          // Auto-restart uniquement hors iOS et tant qu'il n'y a pas d'erreur bloquante
+          if (!ios && shouldKeepListeningRef.current && !cancelledRef.current && !hadFatalErrorRef.current) {
+            const hadChunk = Boolean(latestSessionChunkRef.current);
+            if (hadChunk) {
+              committedTextRef.current = mergeCommittedAndSegment(
+                committedTextRef.current,
+                latestSessionChunkRef.current
+              );
+              latestCombinedRef.current = committedTextRef.current;
+              latestSessionChunkRef.current = '';
+              emptyRestartCountRef.current = 0;
+            } else {
+              emptyRestartCountRef.current += 1;
+            }
+
+            if (emptyRestartCountRef.current <= MAX_EMPTY_RESTARTS) {
+              setInterimTranscript('');
+              restartTimerRef.current = window.setTimeout(() => {
+                if (!shouldKeepListeningRef.current || cancelledRef.current || hadFatalErrorRef.current) {
+                  return;
+                }
+                try {
+                  launchInstance();
+                } catch {
+                  shouldKeepListeningRef.current = false;
+                  setIsListening(false);
+                }
+              }, 140);
+              return;
+            }
+          }
+
+          shouldKeepListeningRef.current = false;
+          setIsListening(false);
           setInterimTranscript('');
 
-          restartTimerRef.current = window.setTimeout(() => {
-            if (!shouldKeepListeningRef.current || cancelledRef.current) return;
-            try {
-              recognition.start();
-            } catch {
-              shouldKeepListeningRef.current = false;
-              setIsListening(false);
-            }
-          }, 120);
-          return;
-        }
+          const finalText = latestCombinedRef.current.trim();
+          if (!cancelledRef.current && finalText) {
+            optionsRef.current?.onComplete?.(finalText);
+          }
+        };
 
-        setIsListening(false);
-        setInterimTranscript('');
-
-        const finalText = latestCombinedRef.current.trim();
-        if (!cancelledRef.current && finalText) {
-          optionsRef.current?.onComplete?.(finalText);
-        }
+        recognition.start();
       };
 
       try {
-        recognition.start();
+        // Appel synchrone dans le geste utilisateur (obligatoire sur iOS Safari)
+        launchInstance();
       } catch {
-        activeListeningRef.current = false;
+        activeRecognitionRef.current = null;
         shouldKeepListeningRef.current = false;
         setIsListening(false);
-        setError('Impossible de démarrer le microphone. Réessayez.');
+        setError('Impossible de démarrer le microphone. Réessayez ou utilisez le micro du clavier.');
       }
     },
     [clearRestartTimer]

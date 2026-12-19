@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  describeMediaPermissionError,
+  getUserMediaWithFallback,
+  registerMicReleaser,
+  releaseActiveCamera,
+} from '../utils/mediaSession';
 
 const MIC_GRANTED_STORAGE_KEY = 'yazio_mic_granted_v1';
 
-// Piste micro persistante au niveau module pour ne demander la permission qu'une seule fois
 let sharedAudioStream: MediaStream | null = null;
 let pageHideRegistered = false;
 
@@ -77,13 +82,6 @@ function releaseSharedAudioStream(): void {
   sharedAudioStream = null;
 }
 
-function setAudioTracksEnabled(enabled: boolean): void {
-  if (!sharedAudioStream) return;
-  sharedAudioStream.getAudioTracks().forEach((track) => {
-    track.enabled = enabled;
-  });
-}
-
 export function useAudioRecorder() {
   const [isSupported] = useState<boolean>(
     () =>
@@ -123,14 +121,43 @@ export function useAudioRecorder() {
     setAudioLevel(0);
   }, []);
 
+  const cancelRecording = useCallback(() => {
+    cancelledRef.current = true;
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        cleanupMeterAndTimers();
+        releaseSharedAudioStream();
+        setIsRecording(false);
+      }
+    } else {
+      cleanupMeterAndTimers();
+      releaseSharedAudioStream();
+      setIsRecording(false);
+    }
+  }, [cleanupMeterAndTimers]);
+
   useEffect(() => {
     if (typeof window !== 'undefined' && !pageHideRegistered) {
       pageHideRegistered = true;
       window.addEventListener('pagehide', releaseSharedAudioStream);
     }
+    const unregister = registerMicReleaser(releaseSharedAudioStream);
     return () => {
+      unregister();
       cleanupMeterAndTimers();
-      setAudioTracksEnabled(false);
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        cancelledRef.current = true;
+        try {
+          recorder.stop();
+        } catch {
+          // ignore
+        }
+      }
+      releaseSharedAudioStream();
     };
   }, [cleanupMeterAndTimers]);
 
@@ -142,25 +169,26 @@ export function useAudioRecorder() {
 
     setError('');
     cancelledRef.current = false;
+    // Libère la caméra pour éviter tout blocage matériel iOS
+    releaseActiveCamera();
 
     try {
-      const hasLiveTrack = sharedAudioStream
-        ?.getAudioTracks()
-        .some((track) => track.readyState === 'live');
-
-      if (!sharedAudioStream || !hasLiveTrack) {
-        releaseSharedAudioStream();
-        sharedAudioStream = await navigator.mediaDevices.getUserMedia({
+      releaseSharedAudioStream();
+      sharedAudioStream = await getUserMediaWithFallback([
+        {
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true,
           },
           video: false,
-        });
-      }
+        },
+        {
+          audio: true,
+          video: false,
+        },
+      ]);
 
-      setAudioTracksEnabled(true);
       saveMicGrantedFlag(true);
       setMicGranted(true);
 
@@ -179,8 +207,9 @@ export function useAudioRecorder() {
       recorder.onstop = () => {
         const resolver = stopPromiseResolveRef.current;
         stopPromiseResolveRef.current = null;
+        recorderRef.current = null;
         cleanupMeterAndTimers();
-        setAudioTracksEnabled(false);
+        releaseSharedAudioStream();
         setIsRecording(false);
 
         if (cancelledRef.current) {
@@ -190,7 +219,8 @@ export function useAudioRecorder() {
         }
 
         const durationMs = Math.max(0, Date.now() - startTimeRef.current);
-        const actualMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0] || 'audio/webm';
+        const actualMime =
+          (recorder.mimeType || mimeType || 'audio/webm').split(';')[0] || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: actualMime });
         chunksRef.current = [];
 
@@ -218,7 +248,6 @@ export function useAudioRecorder() {
       setElapsedSec(0);
       setIsRecording(true);
 
-      // Compteur de durée + analyseur de volume micro pour retour visuel
       timerRef.current = window.setInterval(() => {
         setElapsedSec(Math.floor((Date.now() - startTimeRef.current) / 1000));
       }, 250);
@@ -254,12 +283,20 @@ export function useAudioRecorder() {
       }
 
       recorder.start(250);
-    } catch {
-      setAudioTracksEnabled(false);
+    } catch (err) {
+      releaseSharedAudioStream();
       setIsRecording(false);
-      setMicGranted(false);
-      saveMicGrantedFlag(false);
-      setError('Accès au microphone refusé. Autorisez le micro pour enregistrer votre repas.');
+      const isPermErr =
+        err &&
+        typeof err === 'object' &&
+        'name' in err &&
+        ((err as { name?: string }).name === 'NotAllowedError' ||
+          (err as { name?: string }).name === 'PermissionDeniedError');
+      if (isPermErr) {
+        setMicGranted(false);
+        saveMicGrantedFlag(false);
+      }
+      setError(describeMediaPermissionError(err, 'microphone'));
     }
   }, [cleanupMeterAndTimers, isSupported]);
 
@@ -267,7 +304,7 @@ export function useAudioRecorder() {
     const recorder = recorderRef.current;
     if (!recorder || recorder.state === 'inactive') {
       cleanupMeterAndTimers();
-      setAudioTracksEnabled(false);
+      releaseSharedAudioStream();
       setIsRecording(false);
       return Promise.resolve(null);
     }
@@ -278,28 +315,13 @@ export function useAudioRecorder() {
         recorder.stop();
       } catch {
         stopPromiseResolveRef.current = null;
+        recorderRef.current = null;
         cleanupMeterAndTimers();
-        setAudioTracksEnabled(false);
+        releaseSharedAudioStream();
         setIsRecording(false);
         resolve(null);
       }
     });
-  }, [cleanupMeterAndTimers]);
-
-  const cancelRecording = useCallback(() => {
-    cancelledRef.current = true;
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      try {
-        recorder.stop();
-      } catch {
-        // ignore
-      }
-    } else {
-      cleanupMeterAndTimers();
-      setAudioTracksEnabled(false);
-      setIsRecording(false);
-    }
   }, [cleanupMeterAndTimers]);
 
   return {
