@@ -148,10 +148,22 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveTab('nutrition')}
-              className="px-2.5 py-1.5 rounded-full text-[11px] font-bold tabular-nums yazio-elevated transition-transform active:scale-95"
+              className="px-2.5 py-1.5 rounded-full text-[11px] font-bold tabular-nums yazio-elevated flex items-center gap-1.5 transition-transform active:scale-95"
               title="Configurer les objectifs nutritionnels"
             >
-              {goals.calories} kcal
+              {goals.garminApplied && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-bold"
+                  style={{ color: 'var(--accent-emerald)' }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--accent-emerald)' }}
+                  />
+                  Garmin
+                </span>
+              )}
+              <span>{goals.calories} kcal</span>
             </button>
 
             <button
@@ -185,6 +197,7 @@ export function App() {
               <JournalTab
                 onOpenNutrition={() => setActiveTab('nutrition')}
                 onOpenCalendar={() => setActiveTab('calendar')}
+                onOpenProfile={() => setActiveTab('profile')}
                 onOpenScanner={(mealType) => setScannerState({ open: true, mealType })}
               />
             )}

@@ -102,6 +102,34 @@ export interface NutritionGoals {
   carbs: number;
   protein: number;
   fat: number;
+  garminApplied?: boolean;
+  garminActiveCalories?: number;
+  garminBmrUsed?: number;
+}
+
+export interface GarminDailyEnergy {
+  date: string; // YYYY-MM-DD
+  bmrCalories: number;
+  activeCalories: number;
+  projectedFullDayBmr: number;
+  totalBurnedCalories: number; // bmrCalories + activeCalories
+  projectedTotalCalories: number; // projectedFullDayBmr + activeCalories
+  garminTotalCalories?: number;
+  steps?: number;
+  stepsGoal?: number;
+  hasData: boolean;
+  syncedAt: string; // ISO
+  tokenRefreshed?: boolean;
+  source: 'garmin-connect' | 'simulation';
+}
+
+export interface GarminSyncConfig {
+  enabled: boolean;
+  workerUrl: string;
+  proxyApiKey: string;
+  autoSyncOnLoad: boolean;
+  applyGoalAdjustment: boolean;
+  useProjectedFullDayBmr: boolean;
 }
 
 export interface CustomMacroTargets {

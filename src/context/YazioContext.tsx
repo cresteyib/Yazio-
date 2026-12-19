@@ -8,6 +8,8 @@ import type {
   FoodItem,
   FoodUsageStat,
   FrequentFoodItem,
+  GarminDailyEnergy,
+  GarminSyncConfig,
   MealEntry,
   MealMacroDistribution,
   MealMacroTarget,
@@ -17,6 +19,11 @@ import type {
   UserProfile,
   WeightEntry,
 } from '../types';
+import {
+  fetchGarminDailyEnergy,
+  loadGarminConfig,
+  saveGarminConfig,
+} from '../utils/garminSync';
 import { analyzeBreakfastHabits, getFrequentFoods } from '../utils/habitAnalyzer';
 import {
   addDays,
@@ -42,6 +49,7 @@ interface PersistedState {
   foodUsage: Record<string, FoodUsageStat>;
   days: Record<string, DayLog>;
   weightHistory: WeightEntry[];
+  garminByDate: Record<string, GarminDailyEnergy>;
 }
 
 interface ToastMessage {
@@ -91,6 +99,14 @@ interface YazioContextValue {
   weightHistory: WeightEntry[];
   addWeightEntry: (weightKg: number, dateKey?: string) => void;
   removeWeightEntry: (id: string) => void;
+  garminConfig: GarminSyncConfig;
+  updateGarminConfig: (patch: Partial<GarminSyncConfig>) => void;
+  garminEnergyForSelectedDate: GarminDailyEnergy | null;
+  garminSyncing: boolean;
+  garminError: string | null;
+  syncGarminForDate: (dateKey?: string, options?: { forceRefresh?: boolean }) => Promise<GarminDailyEnergy | null>;
+  applyGarminEnergy: (energy: GarminDailyEnergy) => void;
+  clearGarminEnergyForDate: (dateKey?: string) => void;
   toast: ToastMessage | null;
   showToast: (text: string) => void;
 }
@@ -306,6 +322,7 @@ function buildInitialState(): PersistedState {
     foodUsage: initialUsage,
     days: seededDays,
     weightHistory,
+    garminByDate: {},
   };
 }
 
@@ -373,6 +390,10 @@ function loadInitialState(): PersistedState {
       foodUsage: parsed.foodUsage && typeof parsed.foodUsage === 'object' ? parsed.foodUsage : {},
       days: hydrateDayEntriesBrands(parsed.days),
       weightHistory: Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [],
+      garminByDate:
+        parsed.garminByDate && typeof parsed.garminByDate === 'object'
+          ? parsed.garminByDate
+          : {},
     };
   } catch {
     return buildInitialState();
@@ -393,6 +414,9 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>(loadInitialTheme);
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [selectedDate, setSelectedDate] = useState<string>(() => toDateKey());
+  const [garminConfig, setGarminConfig] = useState<GarminSyncConfig>(loadGarminConfig);
+  const [garminSyncing, setGarminSyncing] = useState(false);
+  const [garminError, setGarminError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
@@ -427,9 +451,135 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
   const setTheme = (nextTheme: ThemeMode) => setThemeState(nextTheme);
   const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
+  const updateGarminConfig = (patch: Partial<GarminSyncConfig>) => {
+    setGarminError(null);
+    setGarminConfig((prev) => {
+      const next: GarminSyncConfig = { ...prev, ...patch };
+      saveGarminConfig(next);
+      return next;
+    });
+  };
+
+  const applyGarminEnergy = (energy: GarminDailyEnergy) => {
+    setGarminError(null);
+    setState((prev) => ({
+      ...prev,
+      garminByDate: {
+        ...prev.garminByDate,
+        [energy.date]: energy,
+      },
+    }));
+  };
+
+  const clearGarminEnergyForDate = (dateKey: string = selectedDate) => {
+    setGarminError(null);
+    setState((prev) => {
+      if (!prev.garminByDate[dateKey]) return prev;
+      const next = { ...prev.garminByDate };
+      delete next[dateKey];
+      return { ...prev, garminByDate: next };
+    });
+  };
+
+  const syncGarminForDate = async (
+    dateKey: string = selectedDate,
+    options?: { forceRefresh?: boolean }
+  ): Promise<GarminDailyEnergy | null> => {
+    if (!garminConfig.workerUrl.trim()) {
+      const msg = 'Renseignez l’URL de votre Worker Cloudflare dans Profil → Garmin Connect.';
+      setGarminError(msg);
+      showToast('URL Worker Garmin manquante');
+      return null;
+    }
+
+    setGarminSyncing(true);
+    setGarminError(null);
+    try {
+      const energy = await fetchGarminDailyEnergy(garminConfig, dateKey, options);
+      setState((prev) => ({
+        ...prev,
+        garminByDate: {
+          ...prev.garminByDate,
+          [energy.date]: energy,
+        },
+      }));
+      showToast(
+        `Garmin synchronisé : ${energy.bmrCalories} + ${energy.activeCalories} = ${energy.totalBurnedCalories} kcal`
+      );
+      return energy;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erreur de synchronisation Garmin.';
+      setGarminError(msg);
+      showToast('Échec synchro Garmin');
+      return null;
+    } finally {
+      setGarminSyncing(false);
+    }
+  };
+
+  const garminEnergyForSelectedDate = state.garminByDate[selectedDate] ?? null;
+
+  useEffect(() => {
+    if (!garminConfig.enabled || !garminConfig.autoSyncOnLoad || !garminConfig.workerUrl.trim()) {
+      return;
+    }
+    const existing = state.garminByDate[selectedDate];
+    if (existing?.source === 'simulation') {
+      return;
+    }
+    const lastSyncMs = existing ? Date.parse(existing.syncedAt) : 0;
+    const isFresh = Number.isFinite(lastSyncMs) && Date.now() - lastSyncMs < 10 * 60_000;
+    if (isFresh) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setGarminSyncing(true);
+      setGarminError(null);
+      void fetchGarminDailyEnergy(garminConfig, selectedDate)
+        .then((energy) => {
+          if (cancelled) return;
+          setState((prev) => ({
+            ...prev,
+            garminByDate: {
+              ...prev.garminByDate,
+              [energy.date]: energy,
+            },
+          }));
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : 'Erreur de synchronisation Garmin.';
+          setGarminError(msg);
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setGarminSyncing(false);
+          }
+        });
+    }, 50);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    garminConfig,
+    selectedDate,
+    state.garminByDate,
+  ]);
+
   const goals = useMemo(
-    () => resolveNutritionGoals(state.profile, state.customMacros),
-    [state.profile, state.customMacros]
+    () =>
+      resolveNutritionGoals(
+        state.profile,
+        state.customMacros,
+        garminEnergyForSelectedDate,
+        garminConfig
+      ),
+    [state.profile, state.customMacros, garminEnergyForSelectedDate, garminConfig]
   );
 
   const mealTargets = useMemo(
@@ -848,6 +998,14 @@ export function YazioProvider({ children }: { children: React.ReactNode }) {
         weightHistory: state.weightHistory,
         addWeightEntry,
         removeWeightEntry,
+        garminConfig,
+        updateGarminConfig,
+        garminEnergyForSelectedDate,
+        garminSyncing,
+        garminError,
+        syncGarminForDate,
+        applyGarminEnergy,
+        clearGarminEnergyForDate,
         toast,
         showToast,
       }}

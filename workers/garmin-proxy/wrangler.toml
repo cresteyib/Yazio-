@@ -1,0 +1,14 @@
+name = "yazio-garmin-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://cresteyib.github.io,http://localhost:5173,http://127.0.0.1:5173"
+GARMIN_CLIENT_ID = "GARMIN_CONNECT_MOBILE_ANDROID_DI_2025Q2"
+CACHE_TTL_SECONDS = "180"
+
+# Décommentez après avoir exécuté :
+# npx wrangler kv namespace create GARMIN_TOKENS_KV
+# [[kv_namespaces]]
+# binding = "GARMIN_TOKENS_KV"
+# id = "REMPLACEZ_PAR_VOTRE_ID_KV"

@@ -2,6 +2,8 @@ import type {
   ActivityLevel,
   CustomMacroTargets,
   FoodItem,
+  GarminDailyEnergy,
+  GarminSyncConfig,
   MealEntry,
   MealMacroDistribution,
   MealMacroTarget,
@@ -10,6 +12,7 @@ import type {
   UserProfile,
   WeightGoal,
 } from '../types';
+import { computeGarminDynamicGoals } from './garminSync';
 
 export const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 
@@ -106,12 +109,18 @@ export function calculateNutritionGoals(profile: UserProfile): NutritionGoals {
 }
 
 /**
- * Résout les objectifs nutritionnels finaux : Mifflin-St Jeor ou objectifs personnalisés P/G/L
+ * Résout les objectifs nutritionnels finaux : Garmin Connect dynamique, Mifflin-St Jeor ou objectifs personnalisés P/G/L
  */
 export function resolveNutritionGoals(
   profile: UserProfile,
-  customMacros?: CustomMacroTargets
+  customMacros?: CustomMacroTargets,
+  garminEnergy?: GarminDailyEnergy | null,
+  garminConfig?: GarminSyncConfig
 ): NutritionGoals {
+  if (garminConfig?.enabled && garminEnergy && garminEnergy.hasData) {
+    return computeGarminDynamicGoals(profile, garminEnergy, garminConfig, customMacros);
+  }
+
   const base = calculateNutritionGoals(profile);
   if (!customMacros?.enabled) {
     return base;

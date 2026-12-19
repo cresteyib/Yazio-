@@ -1,7 +1,23 @@
-import { Calculator, Moon, RefreshCw, Share, Smartphone, Sun, User } from 'lucide-react';
+import {
+  Activity,
+  Calculator,
+  Loader2,
+  Moon,
+  RefreshCw,
+  Share,
+  Smartphone,
+  Sun,
+  Trash2,
+  User,
+  Wifi,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { ActivityLevel, Gender, WeightGoal } from '../types';
+import {
+  buildSimulatedGarminEnergy,
+  testGarminWorkerHealth,
+} from '../utils/garminSync';
 import { ACTIVITY_MULTIPLIERS, calculateNutritionGoals, GOAL_ADJUSTMENTS } from '../utils/nutrition';
 
 type NumericFieldKey = 'age' | 'heightCm' | 'weightKg' | 'targetWeightKg';
@@ -24,9 +40,30 @@ function sanitizeTextNumeric(raw: string, allowDecimal: boolean): string {
 }
 
 export function ProfileTab() {
-  const { theme, setTheme, profile, updateProfile, goals, customMacros } = useYazio();
+  const {
+    theme,
+    setTheme,
+    selectedDate,
+    profile,
+    updateProfile,
+    goals,
+    customMacros,
+    garminConfig,
+    updateGarminConfig,
+    garminEnergyForSelectedDate,
+    garminSyncing,
+    garminError,
+    syncGarminForDate,
+    applyGarminEnergy,
+    clearGarminEnergyForDate,
+    showToast,
+  } = useYazio();
   const [drafts, setDrafts] = useState<Partial<Record<NumericFieldKey, string>>>({});
   const [refreshingCache, setRefreshingCache] = useState(false);
+  const [testingWorker, setTestingWorker] = useState(false);
+  const [workerTestResult, setWorkerTestResult] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
   const autoGoals = calculateNutritionGoals(profile);
 
   const handleNumericChange = (key: NumericFieldKey, raw: string) => {
@@ -388,6 +425,307 @@ export function ProfileTab() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Garmin Connect · Objectif calorique dynamique via Cloudflare Worker */}
+      <section className="yazio-card p-4 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: garminConfig.enabled
+                  ? 'var(--accent-emerald-soft)'
+                  : 'var(--accent-blue-soft)',
+                color: garminConfig.enabled ? 'var(--accent-emerald)' : 'var(--accent-blue)',
+              }}
+            >
+              <Activity className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold leading-tight">Garmin Connect · Objectif dynamique</h2>
+              <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                Proxy Cloudflare Workers (BMR + actives)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={garminConfig.enabled}
+            aria-label="Activer la synchronisation Garmin Connect"
+            onClick={() => updateGarminConfig({ enabled: !garminConfig.enabled })}
+            className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0"
+            style={{
+              backgroundColor: garminConfig.enabled ? 'var(--accent-emerald)' : 'var(--ring-track)',
+            }}
+          >
+            <div
+              className="w-5 h-5 rounded-full bg-white shadow transition-transform"
+              style={{
+                transform: garminConfig.enabled ? 'translateX(20px)' : 'translateX(0px)',
+              }}
+            />
+          </button>
+        </div>
+
+        {/* URL Worker + Clé proxy optionnelle */}
+        <div className="space-y-2.5">
+          <div>
+            <label
+              htmlFor="garmin-worker-url"
+              className="text-xs font-semibold block mb-1"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              URL du Worker Cloudflare
+            </label>
+            <input
+              id="garmin-worker-url"
+              type="text"
+              autoComplete="off"
+              value={garminConfig.workerUrl}
+              onChange={(e) => {
+                setWorkerTestResult(null);
+                updateGarminConfig({ workerUrl: e.target.value });
+              }}
+              placeholder="https://yazio-garmin-proxy.<compte>.workers.dev"
+              className="w-full px-3 py-2 rounded-xl text-xs font-medium outline-none"
+              style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="garmin-proxy-key"
+              className="text-xs font-semibold block mb-1"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Clé proxy X-Proxy-Key (optionnelle)
+            </label>
+            <input
+              id="garmin-proxy-key"
+              type="password"
+              autoComplete="off"
+              value={garminConfig.proxyApiKey}
+              onChange={(e) => {
+                setWorkerTestResult(null);
+                updateGarminConfig({ proxyApiKey: e.target.value });
+              }}
+              placeholder="Secret PROXY_API_KEY si configuré"
+              className="w-full px-3 py-2 rounded-xl text-xs font-medium outline-none"
+              style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
+            />
+          </div>
+        </div>
+
+        {/* Options de calcul */}
+        <div className="space-y-2 text-xs">
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span style={{ color: 'var(--text-secondary)' }}>
+              Appliquer l’ajustement objectif ({GOAL_ADJUSTMENTS[profile.goal].kcalDelta > 0 ? '+' : ''}
+              {GOAL_ADJUSTMENTS[profile.goal].kcalDelta} kcal)
+            </span>
+            <input
+              type="checkbox"
+              checked={garminConfig.applyGoalAdjustment}
+              onChange={(e) => updateGarminConfig({ applyGoalAdjustment: e.target.checked })}
+              className="accent-emerald-500 w-4 h-4"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span style={{ color: 'var(--text-secondary)' }}>
+              Projeter le BMR sur 24h en cours de journée
+            </span>
+            <input
+              type="checkbox"
+              checked={garminConfig.useProjectedFullDayBmr}
+              onChange={(e) => updateGarminConfig({ useProjectedFullDayBmr: e.target.checked })}
+              className="accent-emerald-500 w-4 h-4"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span style={{ color: 'var(--text-secondary)' }}>
+              Synchronisation auto à l’ouverture
+            </span>
+            <input
+              type="checkbox"
+              checked={garminConfig.autoSyncOnLoad}
+              onChange={(e) => updateGarminConfig({ autoSyncOnLoad: e.target.checked })}
+              className="accent-emerald-500 w-4 h-4"
+            />
+          </label>
+        </div>
+
+        {/* Boutons d'action */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={garminSyncing}
+            onClick={() => void syncGarminForDate(selectedDate, { forceRefresh: true })}
+            className="py-2.5 px-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-transform active:scale-95 disabled:opacity-50"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
+          >
+            {garminSyncing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            <span>{garminSyncing ? 'Synchro...' : 'Synchroniser'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={testingWorker}
+            onClick={() => {
+              setTestingWorker(true);
+              setWorkerTestResult(null);
+              void testGarminWorkerHealth(garminConfig)
+                .then((res) => setWorkerTestResult(res))
+                .finally(() => setTestingWorker(false));
+            }}
+            className="py-2.5 px-3 rounded-xl text-xs font-bold yazio-elevated flex items-center justify-center gap-1.5 transition-transform active:scale-95 disabled:opacity-50"
+            style={{ color: 'var(--accent-blue)', border: '1px solid var(--border-subtle)' }}
+          >
+            {testingWorker ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Wifi className="w-3.5 h-3.5" />
+            )}
+            <span>Tester le Worker</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const simulated = buildSimulatedGarminEnergy(profile, selectedDate);
+              applyGarminEnergy(simulated);
+              updateGarminConfig({ enabled: true });
+              showToast(
+                `Bilan Garmin simulé : ${simulated.bmrCalories} + ${simulated.activeCalories} = ${simulated.totalBurnedCalories} kcal`
+              );
+            }}
+            className="flex-1 py-2 px-3 rounded-xl text-[11px] font-bold yazio-elevated transition-transform active:scale-[0.99]"
+            style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+          >
+            Simuler un bilan Garmin (test)
+          </button>
+
+          {garminEnergyForSelectedDate && (
+            <button
+              type="button"
+              onClick={() => {
+                clearGarminEnergyForDate(selectedDate);
+                showToast('Bilan Garmin retiré pour ce jour');
+              }}
+              aria-label="Effacer le bilan Garmin du jour"
+              className="py-2 px-3 rounded-xl text-[11px] font-bold yazio-elevated flex items-center gap-1"
+              style={{ color: 'var(--accent-danger)', border: '1px solid var(--border-subtle)' }}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Effacer
+            </button>
+          )}
+        </div>
+
+        {workerTestResult && (
+          <div
+            className="p-2.5 rounded-xl text-[11px] font-semibold"
+            style={{
+              backgroundColor: workerTestResult.ok
+                ? 'var(--accent-emerald-soft)'
+                : 'var(--accent-danger-soft)',
+              color: workerTestResult.ok ? 'var(--accent-emerald)' : 'var(--accent-danger)',
+            }}
+          >
+            {workerTestResult.message}
+          </div>
+        )}
+
+        {garminError && (
+          <div
+            className="p-2.5 rounded-xl text-[11px] font-semibold"
+            style={{ backgroundColor: 'var(--accent-danger-soft)', color: 'var(--accent-danger)' }}
+          >
+            {garminError}
+          </div>
+        )}
+
+        {/* Détail dynamique du bilan du jour */}
+        {garminEnergyForSelectedDate && (
+          <div className="p-3 rounded-2xl yazio-elevated space-y-1.5 text-xs tabular-nums">
+            <div className="flex items-center justify-between text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>Métabolisme de base (BMR)</span>
+              <span className="font-bold">
+                {goals.garminBmrUsed ?? garminEnergyForSelectedDate.bmrCalories} kcal
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>+ Dépense active</span>
+              <span className="font-bold" style={{ color: 'var(--accent-amber)' }}>
+                +{garminEnergyForSelectedDate.activeCalories} kcal
+              </span>
+            </div>
+            <div
+              className="flex items-center justify-between text-xs pt-1.5 border-t"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <span className="font-semibold">Dépense totale du jour</span>
+              <span className="font-extrabold">
+                {(goals.garminBmrUsed ?? garminEnergyForSelectedDate.bmrCalories) +
+                  garminEnergyForSelectedDate.activeCalories}{' '}
+                kcal
+              </span>
+            </div>
+            {garminConfig.applyGoalAdjustment && GOAL_ADJUSTMENTS[profile.goal].kcalDelta !== 0 && (
+              <div className="flex items-center justify-between text-[11px]">
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  Ajustement ({GOAL_ADJUSTMENTS[profile.goal].label})
+                </span>
+                <span className="font-bold">
+                  {GOAL_ADJUSTMENTS[profile.goal].kcalDelta > 0 ? '+' : ''}
+                  {GOAL_ADJUSTMENTS[profile.goal].kcalDelta} kcal
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-sm pt-1">
+              <span className="font-bold">
+                Objectif du jour {garminConfig.enabled ? 'appliqué' : '(désactivé)'}
+              </span>
+              <span className="font-extrabold" style={{ color: 'var(--accent-emerald)' }}>
+                {goals.calories} kcal
+              </span>
+            </div>
+            <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              Source : {garminEnergyForSelectedDate.source === 'simulation' ? 'Simulation locale' : 'Garmin Connect API'}
+              {garminEnergyForSelectedDate.steps
+                ? ` · ${garminEnergyForSelectedDate.steps.toLocaleString('fr-FR')} pas`
+                : ''}
+              {' · '}Synchro {new Date(garminEnergyForSelectedDate.syncedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+            </div>
+          </div>
+        )}
+
+        <details className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          <summary className="cursor-pointer font-semibold">
+            Déployer le proxy Cloudflare Workers (dossier workers/garmin-proxy/)
+          </summary>
+          <pre
+            className="mt-2 p-2.5 rounded-xl text-[10px] overflow-x-auto leading-relaxed"
+            style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
+          >
+{`cd workers/garmin-proxy
+npx wrangler login
+npx wrangler kv namespace create GARMIN_TOKENS_KV
+npx wrangler secret put GARMIN_REFRESH_TOKEN
+npx wrangler secret put PROXY_API_KEY
+npx wrangler deploy`}
+          </pre>
+        </details>
       </section>
 
       {/* Guide installation PWA iPhone */}

@@ -1,4 +1,5 @@
 import {
+  Activity,
   Calendar,
   Check,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   Mic,
   Plus,
   QrCode,
+  RefreshCw,
   ScanBarcode,
   Trash2,
   X,
@@ -36,10 +38,16 @@ import { VoiceDictationModal } from './VoiceDictationModal';
 interface JournalTabProps {
   onOpenNutrition?: () => void;
   onOpenCalendar?: () => void;
+  onOpenProfile?: () => void;
   onOpenScanner: (mealType: MealType) => void;
 }
 
-export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: JournalTabProps) {
+export function JournalTab({
+  onOpenNutrition,
+  onOpenCalendar,
+  onOpenProfile,
+  onOpenScanner,
+}: JournalTabProps) {
   const {
     selectedDate,
     setSelectedDate,
@@ -52,6 +60,11 @@ export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: J
     removeMealEntry,
     setWaterGlasses,
     removeActivity,
+    garminConfig,
+    garminEnergyForSelectedDate,
+    garminSyncing,
+    garminError,
+    syncGarminForDate,
   } = useYazio();
 
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -72,7 +85,7 @@ export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: J
   const todayKey = toDateKey();
   const weekDays = useMemo(() => getWeekStrip(selectedDate), [selectedDate]);
 
-  // Calculs caloriques & macros du jour
+  // Calculs caloriques & macros du jour (sans double comptage si Garmin actif)
   const totals = useMemo(() => {
     let calories = 0;
     let carbs = 0;
@@ -88,20 +101,22 @@ export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: J
       }
     }
 
-    const burned = currentDayLog.activities.reduce((sum, a) => sum + a.caloriesBurned, 0);
-    const totalBudget = goals.calories + burned;
+    const manualBurned = currentDayLog.activities.reduce((sum, a) => sum + a.caloriesBurned, 0);
+    const garminActive = goals.garminApplied ? (goals.garminActiveCalories ?? 0) : 0;
+    const totalBudget = goals.calories + manualBurned;
     const remaining = totalBudget - calories;
 
     return {
       consumed: Math.round(calories),
-      burned: Math.round(burned),
+      manualBurned: Math.round(manualBurned),
+      burned: Math.round(garminActive + manualBurned),
       totalBudget: Math.round(totalBudget),
       remaining: Math.round(remaining),
       carbs: Math.round(carbs),
       protein: Math.round(protein),
       fat: Math.round(fat),
     };
-  }, [currentDayLog, goals.calories]);
+  }, [currentDayLog, goals.calories, goals.garminApplied, goals.garminActiveCalories]);
 
   // Paramètres anneau SVG
   const radius = 58;
@@ -242,16 +257,88 @@ export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: J
             </div>
           </div>
 
-          {/* Calories brûlées */}
+          {/* Calories brûlées / actives Garmin */}
           <div className="text-center">
             <div className="text-xl font-extrabold tabular-nums" style={{ color: 'var(--accent-amber)' }}>
               {totals.burned}
             </div>
             <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Brûlées
+              {goals.garminApplied && totals.manualBurned === 0 ? 'Actives Garmin' : 'Brûlées'}
             </div>
           </div>
         </div>
+
+        {/* Bandeau Garmin Connect dynamique */}
+        {(garminConfig.enabled || garminEnergyForSelectedDate) && (
+          <div
+            className="mb-4 px-3 py-2.5 rounded-2xl yazio-elevated flex items-center justify-between gap-2"
+            style={{ border: '1px solid var(--border-subtle)' }}
+          >
+            <div className="min-w-0 flex items-center gap-2">
+              <div
+                className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+              >
+                <Activity className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                  <span>Garmin Connect</span>
+                  {garminEnergyForSelectedDate?.source === 'simulation' && (
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                      style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
+                    >
+                      Démo
+                    </span>
+                  )}
+                </div>
+                {garminEnergyForSelectedDate ? (
+                  <p className="text-[10px] tabular-nums truncate" style={{ color: 'var(--text-secondary)' }}>
+                    BMR {goals.garminBmrUsed ?? garminEnergyForSelectedDate.bmrCalories} + Actives{' '}
+                    {garminEnergyForSelectedDate.activeCalories} ={' '}
+                    {(goals.garminBmrUsed ?? garminEnergyForSelectedDate.bmrCalories) +
+                      garminEnergyForSelectedDate.activeCalories}{' '}
+                    kcal
+                    {garminEnergyForSelectedDate.steps
+                      ? ` · ${garminEnergyForSelectedDate.steps.toLocaleString('fr-FR')} pas`
+                      : ''}
+                  </p>
+                ) : (
+                  <p className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    En attente de synchro Garmin pour ce jour
+                  </p>
+                )}
+                {garminError && (
+                  <p className="text-[10px] font-semibold mt-0.5" style={{ color: 'var(--accent-danger)' }}>
+                    {garminError}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={garminSyncing}
+              onClick={() => {
+                if (!garminConfig.workerUrl.trim() && onOpenProfile) {
+                  onOpenProfile();
+                  return;
+                }
+                void syncGarminForDate(selectedDate, { forceRefresh: true });
+              }}
+              aria-label="Synchroniser Garmin Connect"
+              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform active:scale-90 disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--accent-emerald)',
+              }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${garminSyncing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        )}
 
         {/* 3 Barres de macronutriments */}
         <div className="pt-4 border-t" style={{ borderColor: 'var(--border-color)' }}>
@@ -701,6 +788,21 @@ export function JournalTab({ onOpenNutrition, onOpenCalendar, onOpenScanner }: J
               </div>
             ))}
           </div>
+        )}
+
+        {!garminConfig.enabled && onOpenProfile && (
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="mt-2.5 w-full py-2 px-3 rounded-xl text-[11px] font-bold flex items-center justify-between yazio-elevated transition-transform active:scale-[0.99]"
+            style={{ color: 'var(--accent-emerald)', border: '1px solid var(--border-subtle)' }}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5" />
+              Connecter Garmin Connect (Worker)
+            </span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
         )}
       </section>
 
