@@ -22,12 +22,9 @@ const TAB_TITLES: Record<TabId, string> = {
   profile: 'Mon profil',
 };
 
-const TAB_ORDER: TabId[] = ['journal', 'calendar', 'nutrition', 'progress', 'profile'];
-
 export function App() {
   const { theme, toggleTheme, goals, customMacros, setSelectedDate, toast } = useYazio();
   const [activeTab, setActiveTab] = useState<TabId>('journal');
-  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
   const [isScrolled, setIsScrolled] = useState(false);
   const prevTabRef = useRef<TabId>('journal');
   const mainRef = useRef<HTMLElement | null>(null);
@@ -63,9 +60,6 @@ export function App() {
 
   const handleSelectTab = (nextTab: TabId) => {
     if (nextTab === activeTab) return;
-    const prevIdx = TAB_ORDER.indexOf(activeTab);
-    const nextIdx = TAB_ORDER.indexOf(nextTab);
-    setTabDirection(nextIdx >= prevIdx ? 1 : -1);
     setActiveTab(nextTab);
   };
 
@@ -185,39 +179,31 @@ export function App() {
         </div>
       </header>
 
-      {/* Contenu principal avec transition directionnelle fluide style Apple */}
+      {/* Contenu principal avec changement d'onglet instantané */}
       <main ref={mainRef} className="flex-1 px-4 pt-4 pb-28 overflow-x-clip">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, x: tabDirection * 14, y: 6 }}
-            animate={{ opacity: 1, x: 0, y: 0 }}
-            exit={{ opacity: 0, x: -tabDirection * 10, y: -4 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {activeTab === 'journal' && (
-              <JournalTab
-                onOpenNutrition={() => handleSelectTab('nutrition')}
-                onOpenCalendar={() => handleSelectTab('calendar')}
-                onOpenProfile={() => handleSelectTab('profile')}
-                onOpenScanner={(mealType) => setScannerState({ open: true, mealType })}
-              />
-            )}
-            {activeTab === 'calendar' && (
-              <CalendarTab
-                onOpenDayInJournal={(dateKey) => {
-                  setSelectedDate(dateKey);
-                  handleSelectTab('journal');
-                }}
-              />
-            )}
-            {activeTab === 'nutrition' && (
-              <NutritionTab onNavigateToJournal={() => handleSelectTab('journal')} />
-            )}
-            {activeTab === 'progress' && <ProgressTab />}
-            {activeTab === 'profile' && <ProfileTab />}
-          </motion.div>
-        </AnimatePresence>
+        <div key={activeTab} className="mtrack-tab-enter">
+          {activeTab === 'journal' && (
+            <JournalTab
+              onOpenNutrition={() => handleSelectTab('nutrition')}
+              onOpenCalendar={() => handleSelectTab('calendar')}
+              onOpenProfile={() => handleSelectTab('profile')}
+              onOpenScanner={(mealType) => setScannerState({ open: true, mealType })}
+            />
+          )}
+          {activeTab === 'calendar' && (
+            <CalendarTab
+              onOpenDayInJournal={(dateKey) => {
+                setSelectedDate(dateKey);
+                handleSelectTab('journal');
+              }}
+            />
+          )}
+          {activeTab === 'nutrition' && (
+            <NutritionTab onNavigateToJournal={() => handleSelectTab('journal')} />
+          )}
+          {activeTab === 'progress' && <ProgressTab />}
+          {activeTab === 'profile' && <ProfileTab />}
+        </div>
       </main>
 
       {/* Modales globales persistantes */}
