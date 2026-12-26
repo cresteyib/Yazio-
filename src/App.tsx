@@ -80,51 +80,47 @@ export function App() {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            {/* Logo vectoriel inline 1:1 (36x36 natif) */}
+            {/* Logo vectoriel inline M- (36x36 natif) */}
             <svg
               width="36"
               height="36"
-              viewBox="0 0 36 36"
+              viewBox="0 0 512 512"
               fill="none"
               shapeRendering="geometricPrecision"
               aria-hidden="true"
               className="shrink-0 rounded-[10px]"
             >
               <defs>
-                <linearGradient id="yazioLogoBg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#0F131A" />
-                  <stop offset="100%" stopColor="#1B2432" />
-                </linearGradient>
-                <linearGradient id="yazioLogoRing" x1="6" y1="5" x2="30" y2="31" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#10B981" />
-                  <stop offset="100%" stopColor="#3B82F6" />
-                </linearGradient>
+                <radialGradient id="mtrackHeaderGlow" cx="373" cy="256" r="115" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#10B981" stopOpacity="0.48" />
+                  <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+                </radialGradient>
               </defs>
-              <rect width="36" height="36" rx="10" fill="url(#yazioLogoBg)" />
-              <circle cx="18" cy="18" r="11" stroke="#283548" strokeWidth="3.2" />
-              <path
-                d="M 18 7 A 11 11 0 1 1 7.66 21.74"
-                stroke="url(#yazioLogoRing)"
-                strokeWidth="3.2"
-                strokeLinecap="round"
+              <rect width="512" height="512" rx="120" fill="#000000" />
+              <rect
+                x="6"
+                y="6"
+                width="500"
+                height="500"
+                rx="114"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="12"
               />
+              <circle cx="373" cy="256" r="115" fill="url(#mtrackHeaderGlow)" />
               <path
-                d="M13.5 13L18 18.5L22.5 13M18 18.5V23.5"
-                stroke="#F8FAFC"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                d="M96 152H142L200 244L258 152H304V360H262V226L208 312H192L138 226V360H96V152Z"
+                fill="#FFFFFF"
               />
-              <circle cx="27" cy="12.5" r="1.8" fill="#F59E0B" />
+              <rect x="330" y="237" width="86" height="38" rx="19" fill="#10B981" />
             </svg>
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span
-                  className="font-display text-xs font-extrabold tracking-[0.16em] uppercase leading-none"
-                  style={{ color: 'var(--accent-emerald)' }}
+                  className="font-display text-[13px] font-extrabold tracking-[0.04em] leading-none"
+                  style={{ color: 'var(--text-primary)' }}
                 >
-                  YAZIO
+                  M<span style={{ color: '#10B981' }}>-</span>Track
                 </span>
                 {customMacros.enabled && (
                   <span
@@ -169,8 +165,8 @@ export function App() {
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Passer au thème clair Yazio' : 'Passer au mode sombre moderne'}
-              title={theme === 'dark' ? 'Thème clair Yazio' : 'Mode sombre moderne'}
+              aria-label={theme === 'dark' ? 'Passer au thème clair' : 'Passer au mode sombre moderne'}
+              title={theme === 'dark' ? 'Thème clair' : 'Mode sombre moderne'}
               className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated transition-transform active:scale-90"
             >
               {theme === 'dark' ? (

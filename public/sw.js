@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yazio-pwa-v11';
+const CACHE_NAME = 'mtrack-pwa-v12';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -6,7 +6,13 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        cache.addAll(['./manifest.json', './icon-192.png', './apple-touch-icon.png', './favicon.svg'])
+        cache.addAll([
+          './manifest.json',
+          './icon-180.png',
+          './icon-192.png',
+          './icon-512.png',
+          './favicon.svg',
+        ])
       )
       .catch(() => undefined)
   );

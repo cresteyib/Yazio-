@@ -1,16 +1,22 @@
 {
-  "name": "YAZIO — Nutrition, Calories & Macros",
-  "short_name": "YAZIO",
-  "description": "Journal alimentaire, compteur de calories, optimisation des macros par repas, générateur de menus, scanner de codes-barres, dictée vocale et calendrier nutritionnel.",
+  "name": "M-Track",
+  "short_name": "M-Track",
+  "description": "M-Track — Journal alimentaire, compteur de calories, optimisation des macros par repas, générateur de menus, scanner de codes-barres, dictée vocale et calendrier nutritionnel.",
   "lang": "fr-FR",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0F131A",
-  "theme_color": "#0F131A",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "categories": ["health", "fitness", "lifestyle", "food"],
   "icons": [
+    {
+      "src": "icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "icon-192.png",
       "sizes": "192x192",

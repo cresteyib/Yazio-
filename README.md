@@ -1,4 +1,4 @@
-# YAZIO — Réplique Web Mobile & PWA Nutrition (Français)
+# M-Track — Web App Mobile & PWA Nutrition (Français)
 
 Application web mobile-first et PWA centrée sur la nutrition en français, optimisée pour iPhone (affichage net sous la Dynamic Island) et centrée au format smartphone (`430 px`) sur desktop.
 
@@ -20,7 +20,7 @@ Application web mobile-first et PWA centrée sur la nutrition en français, opti
 - **Scanner de codes-barres & QR codes (`html5-qrcode`)** :
   - Caméra arrière persistante (autorisation unique par session sans redemande entre les scans), import d'une photo ou saisie manuelle d'un code EAN-13 via **OpenFoodFacts v2**.
 - **Progrès, Profil & Interface Apple/Glass** :
-  - Courbe SVG interactive du poids, calculateur **Mifflin-St Jeor** à champs texte fluides, dock flottant **Apple / Liquid Glass** (`framer-motion`) et bascule **Sombre Moderne** / **Clair YAZIO**.
+  - Courbe SVG interactive du poids, calculateur **Mifflin-St Jeor** à champs texte fluides, dock flottant **Apple / Liquid Glass** (`framer-motion`) et bascule **Sombre Moderne** / **Mode Clair**.
 
 ## Déploiement continu (GitHub Pages)
 

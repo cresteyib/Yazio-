@@ -323,7 +323,7 @@ async function callOpenRouterExtraction(
     models,
     config.apiKey,
     transcript,
-    { 'X-Title': 'YAZIO Nutrition PWA' },
+    { 'X-Title': 'M-Track Nutrition PWA' },
     14000
   );
 }

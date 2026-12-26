@@ -170,7 +170,7 @@ export function ProfileTab() {
           >
             <div className="flex items-center gap-2 mb-1">
               <Sun className="w-4 h-4" style={{ color: 'var(--accent-amber)' }} />
-              <span className="text-xs font-bold">Clair YAZIO</span>
+              <span className="text-xs font-bold">Mode Clair</span>
             </div>
             <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               Classique lumineux
@@ -738,7 +738,7 @@ npx wrangler deploy`}
             <Smartphone className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-xs font-bold">Installer YAZIO en plein écran sur iPhone</h3>
+            <h3 className="text-xs font-bold">Installer M-Track en plein écran sur iPhone</h3>
             <p className="text-[11px] leading-relaxed mt-1" style={{ color: 'var(--text-secondary)' }}>
               Dans Safari iOS, touchez l’icône{' '}
               <span className="inline-flex items-center font-semibold">
@@ -755,7 +755,7 @@ npx wrangler deploy`}
         <div>
           <h3 className="text-xs font-bold">Version & Mise à jour</h3>
           <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Version 2.5 · Nutrition, Dictée vocale & Calendrier
+            Version 2.6 · M-Track · Nutrition, Dictée vocale & Calendrier
           </p>
         </div>
         <button

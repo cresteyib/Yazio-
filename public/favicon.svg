@@ -1,32 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0F131A" />
-      <stop offset="100%" stop-color="#171D27" />
-    </linearGradient>
-    <linearGradient id="ring" x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="100%" stop-color="#3B82F6" />
-    </linearGradient>
+    <radialGradient id="mtrackGlow" cx="373" cy="256" r="115" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <rect width="128" height="128" rx="30" fill="url(#bg)" />
-  <circle cx="64" cy="64" r="38" stroke="#242E3E" stroke-width="11" />
-  <circle
-    cx="64"
-    cy="64"
-    r="38"
-    stroke="url(#ring)"
-    stroke-width="11"
-    stroke-linecap="round"
-    stroke-dasharray="186 240"
-    transform="rotate(-90 64 64)"
-  />
+  <rect width="512" height="512" rx="116" fill="#000000" />
+  <circle cx="373" cy="256" r="115" fill="url(#mtrackGlow)" />
   <path
-    d="M49 48L64 66L79 48M64 66V84"
-    stroke="#F8FAFC"
-    stroke-width="8"
-    stroke-linecap="round"
-    stroke-linejoin="round"
+    d="M96 152H142L200 244L258 152H304V360H262V226L208 312H192L138 226V360H96V152Z"
+    fill="#FFFFFF"
   />
-  <circle cx="96" cy="44" r="6" fill="#F59E0B" />
+  <rect x="330" y="237" width="86" height="38" rx="19" fill="#10B981" />
 </svg>

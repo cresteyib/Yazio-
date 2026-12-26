@@ -2,7 +2,7 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-outer: #080b10;
+  --bg-outer: #000000;
   --bg-app: #0f131a;
   --bg-header: #0f131a;
   --bg-card: #171d27;
@@ -75,7 +75,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100dvh;
-  background-color: var(--bg-outer);
+  background-color: #000000;
   color: var(--text-primary);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
