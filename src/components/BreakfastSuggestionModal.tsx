@@ -1,8 +1,10 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Coffee, Minus, Plus, Search, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { BreakfastSuggestion, FoodItem, SuggestedBreakfastItem } from '../types';
 import { computeMacrosForGrams, normalizeText } from '../utils/nutrition';
+import { AnimatedNumber, AppleBottomSheet, AppleCollapse, AppleStaggerItem, AppleStaggerList } from './AppleMotion';
 
 interface BreakfastSuggestionModalProps {
   isOpen: boolean;
@@ -136,53 +138,54 @@ function BreakfastSuggestionSheet({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
-            >
-              <Coffee className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-base font-bold tracking-tight truncate">
-                Personnaliser le petit-déjeuner
-              </h3>
-              <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
-                {suggestion.habitLabel}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fermer la proposition de petit-déjeuner"
-            className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated shrink-0"
+    <div className="space-y-0">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
           >
-            <X className="w-4 h-4" />
-          </button>
+            <Coffee className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-base font-bold tracking-tight truncate">
+              Personnaliser le petit-déjeuner
+            </h3>
+            <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+              {suggestion.habitLabel}
+            </p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Fermer la proposition de petit-déjeuner"
+          className="w-9 h-9 rounded-full flex items-center justify-center yazio-elevated shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-        {/* Liste des aliments modifiables */}
-        <div className="space-y-2.5 mb-3.5">
-          {items.length === 0 ? (
-            <div className="p-4 rounded-2xl yazio-elevated text-center text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Tous les aliments ont été retirés. Ajoutez un aliment ci-dessous.
-            </div>
-          ) : (
-            items.map((item) => {
+      {/* Liste des aliments modifiables */}
+      <div className="space-y-2.5 mb-3.5">
+        {items.length === 0 ? (
+          <div className="p-4 rounded-2xl yazio-elevated text-center text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Tous les aliments ont été retirés. Ajoutez un aliment ci-dessous.
+          </div>
+        ) : (
+          <AnimatePresence initial={false}>
+            {items.map((item) => {
               const m = computeMacrosForGrams(item.food, item.grams);
               return (
-                <div key={item.id} className="p-3 rounded-2xl yazio-elevated space-y-2">
+                <motion.div
+                  key={item.id}
+                  layout
+                  initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.96, transition: { duration: 0.2 } }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className="p-3 rounded-2xl yazio-elevated space-y-2"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-xl shrink-0">{item.food.emoji}</span>
@@ -259,53 +262,55 @@ function BreakfastSuggestionSheet({
                       <Plus className="w-3 h-3" />
                     </button>
                   </div>
-                </div>
+                </motion.div>
               );
-            })
-          )}
-        </div>
+            })}
+          </AnimatePresence>
+        )}
+      </div>
 
-        {/* Ajouter un aliment à la proposition */}
-        <div className="mb-4">
-          {!showAddPicker ? (
-            <button
-              type="button"
-              onClick={() => setShowAddPicker(true)}
-              className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 yazio-elevated"
-              style={{ color: 'var(--accent-blue)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> Ajouter un autre aliment
-            </button>
-          ) : (
-            <div className="p-3 rounded-2xl yazio-elevated space-y-2">
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl yazio-card">
-                  <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Rechercher un aliment ou une marque..."
-                    className="w-full text-xs bg-transparent outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddPicker(false);
-                    setSearchQuery('');
-                  }}
-                  className="text-xs font-semibold px-2 py-1"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  Fermer
-                </button>
+      {/* Ajouter un aliment à la proposition */}
+      <div className="mb-4">
+        {!showAddPicker && (
+          <button
+            type="button"
+            onClick={() => setShowAddPicker(true)}
+            className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 yazio-elevated"
+            style={{ color: 'var(--accent-blue)' }}
+          >
+            <Plus className="w-3.5 h-3.5" /> Ajouter un autre aliment
+          </button>
+        )}
+        <AppleCollapse isOpen={showAddPicker}>
+          <div className="p-3 rounded-2xl yazio-elevated space-y-2">
+            <div className="flex items-center gap-2">
+              <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl yazio-card">
+                <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Rechercher un aliment ou une marque..."
+                  className="w-full text-xs bg-transparent outline-none"
+                />
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddPicker(false);
+                  setSearchQuery('');
+                }}
+                className="text-xs font-semibold px-2 py-1"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Fermer
+              </button>
+            </div>
 
-              <div className="max-h-40 overflow-y-auto space-y-1">
-                {addableFoods.map(({ food, grams, badge }) => (
+            <AppleStaggerList className="max-h-40 overflow-y-auto space-y-1">
+              {addableFoods.map(({ food, grams, badge }) => (
+                <AppleStaggerItem key={food.id}>
                   <button
-                    key={food.id}
                     type="button"
                     onClick={() => handleAddFood(food, grams)}
                     className="w-full p-2 rounded-xl yazio-card flex items-center justify-between gap-2 text-left"
@@ -325,59 +330,61 @@ function BreakfastSuggestionSheet({
                       {badge ? `${badge} · ` : ''}+{grams} g
                     </span>
                   </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Total macros */}
-        <div className="grid grid-cols-4 gap-2 text-center p-3 rounded-2xl yazio-elevated mb-4 tabular-nums">
-          <div>
-            <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              Total
-            </div>
-            <div className="text-sm font-extrabold">{totals.calories} kcal</div>
+                </AppleStaggerItem>
+              ))}
+            </AppleStaggerList>
           </div>
-          <div>
-            <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              Protéines
-            </div>
-            <div className="text-sm font-bold" style={{ color: 'var(--accent-emerald)' }}>
-              {totals.protein} g
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              Glucides
-            </div>
-            <div className="text-sm font-bold" style={{ color: 'var(--accent-blue)' }}>
-              {totals.carbs} g
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              Lipides
-            </div>
-            <div className="text-sm font-bold" style={{ color: 'var(--accent-amber)' }}>
-              {totals.fat} g
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={items.length === 0}
-          className="w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-45 transition-transform active:scale-[0.99]"
-          style={{ backgroundColor: 'var(--accent-emerald)' }}
-        >
-          <Check className="w-4 h-4" />
-          {hasExistingBreakfast
-            ? `Remplacer le Petit-déjeuner (${totals.calories} kcal)`
-            : `Valider et ajouter au Petit-déjeuner (${totals.calories} kcal)`}
-        </button>
+        </AppleCollapse>
       </div>
+
+      {/* Total macros */}
+      <div className="grid grid-cols-4 gap-2 text-center p-3 rounded-2xl yazio-elevated mb-4 tabular-nums">
+        <div>
+          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Total
+          </div>
+          <div className="text-sm font-extrabold">
+            <AnimatedNumber value={totals.calories} /> kcal
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Protéines
+          </div>
+          <div className="text-sm font-bold" style={{ color: 'var(--accent-emerald)' }}>
+            <AnimatedNumber value={totals.protein} decimals={1} /> g
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Glucides
+          </div>
+          <div className="text-sm font-bold" style={{ color: 'var(--accent-blue)' }}>
+            <AnimatedNumber value={totals.carbs} decimals={1} /> g
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Lipides
+          </div>
+          <div className="text-sm font-bold" style={{ color: 'var(--accent-amber)' }}>
+            <AnimatedNumber value={totals.fat} decimals={1} /> g
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={handleConfirm}
+        disabled={items.length === 0}
+        className="w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-45"
+        style={{ backgroundColor: 'var(--accent-emerald)' }}
+      >
+        <Check className="w-4 h-4" />
+        {hasExistingBreakfast
+          ? `Remplacer le Petit-déjeuner (${totals.calories} kcal)`
+          : `Valider et ajouter au Petit-déjeuner (${totals.calories} kcal)`}
+      </button>
     </div>
   );
 }
@@ -388,13 +395,20 @@ export function BreakfastSuggestionModal({
   hasExistingBreakfast,
   onClose,
 }: BreakfastSuggestionModalProps) {
-  if (!isOpen || !suggestion) return null;
   return (
-    <BreakfastSuggestionSheet
-      key={`${suggestion.analyzedDaysCount}-${suggestion.totalCalories}-${suggestion.items.length}`}
-      suggestion={suggestion}
-      hasExistingBreakfast={hasExistingBreakfast}
+    <AppleBottomSheet
+      isOpen={isOpen && Boolean(suggestion)}
       onClose={onClose}
-    />
+      ariaLabel="Personnaliser le petit-déjeuner"
+    >
+      {suggestion && (
+        <BreakfastSuggestionSheet
+          key={`${suggestion.analyzedDaysCount}-${suggestion.totalCalories}-${suggestion.items.length}`}
+          suggestion={suggestion}
+          hasExistingBreakfast={hasExistingBreakfast}
+          onClose={onClose}
+        />
+      )}
+    </AppleBottomSheet>
   );
 }

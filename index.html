@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-theme="dark">
+<html lang="fr" data-theme="dark" class="mtrack-splash-lock">
   <head>
     <meta charset="UTF-8" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -16,7 +16,7 @@
     />
 
     <!-- PWA & Apple iOS Plein Écran -->
-    <link rel="manifest" href="./manifest.json?v=2" />
+    <link rel="manifest" href="./manifest.json?v=3" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -24,10 +24,10 @@
     <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#000000" id="meta-theme-color" />
 
-    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=2" />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2" />
-    <link rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=2" />
-    <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=3" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=3" />
+    <link rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=3" />
+    <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png?v=3" />
 
     <style>
       html,
@@ -35,6 +35,13 @@
         margin: 0;
         padding: 0;
         background-color: #000000;
+      }
+
+      html.mtrack-splash-lock,
+      html.mtrack-splash-lock body {
+        overflow: hidden !important;
+        touch-action: none;
+        overscroll-behavior: none;
       }
 
       #mtrack-splash {
@@ -45,214 +52,329 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        flex-direction: column;
         overflow: hidden;
         user-select: none;
         -webkit-user-select: none;
         padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
           env(safe-area-inset-left);
-        animation: mtrack-splash-exit 0.38s cubic-bezier(0.4, 0, 0.2, 1) 1.42s forwards;
+        will-change: opacity;
+        transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
-      .mtrack-glow {
+      #mtrack-splash.is-exiting {
+        opacity: 0;
+      }
+
+      .mtrack-aura-green,
+      .mtrack-aura-cyan {
         position: absolute;
-        width: 260px;
-        height: 260px;
         border-radius: 50%;
-        background: radial-gradient(
-          circle,
-          rgba(16, 185, 129, 0.34) 0%,
-          rgba(16, 185, 129, 0) 70%
-        );
         pointer-events: none;
         will-change: transform, opacity;
-        animation: mtrack-glow-pulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      .mtrack-aura-green {
+        width: min(92vw, 420px);
+        height: min(92vw, 420px);
+        background: radial-gradient(
+          circle,
+          rgba(0, 255, 136, 0.19) 0%,
+          rgba(0, 255, 136, 0.06) 42%,
+          rgba(0, 255, 136, 0) 72%
+        );
+        animation: mtrack-aura-green-anim 2.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      .mtrack-aura-cyan {
+        width: min(82vw, 360px);
+        height: min(82vw, 360px);
+        transform: translate3d(28px, 34px, 0);
+        background: radial-gradient(
+          circle,
+          rgba(0, 229, 255, 0.13) 0%,
+          rgba(0, 229, 255, 0.03) 45%,
+          rgba(0, 229, 255, 0) 72%
+        );
+        animation: mtrack-aura-cyan-anim 2.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      .mtrack-stage {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        will-change: transform;
+        transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      #mtrack-splash.is-exiting .mtrack-stage {
+        transform: scale3d(1.07, 1.07, 1);
+      }
+
+      .mtrack-frame-wrap {
+        position: relative;
+        width: min(74vw, 272px);
+        height: min(74vw, 272px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .mtrack-frame-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+
+      .mtrack-frame-halo,
+      .mtrack-frame-stroke {
+        stroke-dasharray: 1000;
+        stroke-dashoffset: 1000;
+        animation: mtrack-frame-draw 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0s forwards;
+      }
+
+      .mtrack-frame-flash {
+        opacity: 0;
+        will-change: opacity;
+      }
+
+      #mtrack-splash.is-exiting .mtrack-frame-flash {
+        animation: mtrack-flash-burst 0.32s ease-out forwards;
       }
 
       .mtrack-lockup {
         position: relative;
+        z-index: 2;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.12em;
+        gap: 0.14em;
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display',
           'Inter', system-ui, sans-serif;
-        font-size: clamp(44px, 12.5vw, 60px);
+        font-size: clamp(32px, 9.2vw, 44px);
         font-weight: 800;
         letter-spacing: -0.04em;
         line-height: 1;
         color: #ffffff;
-        will-change: transform;
-        animation: mtrack-lockup-zoom 0.38s cubic-bezier(0.4, 0, 0.2, 1) 1.42s forwards;
       }
 
       .mtrack-m,
       .mtrack-track {
         display: inline-block;
+        opacity: 0;
         will-change: transform, opacity;
       }
 
       .mtrack-m {
-        animation: mtrack-m-in 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        animation: mtrack-m-slide 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.68s forwards;
       }
 
       .mtrack-track {
-        animation: mtrack-track-in 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        animation: mtrack-track-slide 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.68s forwards;
       }
 
       .mtrack-dash {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 0.46em;
-        height: 0.14em;
-        filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.85));
+        width: 0.6em;
+        height: 0.2em;
+        opacity: 0;
+        filter: drop-shadow(0 0 12px #00ff88);
         transform-origin: center center;
         will-change: transform, opacity;
-        animation: mtrack-dash-kinetic 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        animation: mtrack-dash-ignite 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.5s forwards;
       }
 
       .mtrack-dash svg {
         width: 100%;
         height: 100%;
         display: block;
+        overflow: visible;
       }
 
-      @keyframes mtrack-dash-kinetic {
-        0% {
-          opacity: 0;
-          transform: translate3d(0.86em, 0.03em, 0) scale3d(0.05, 0.4, 1);
-        }
-        6% {
-          opacity: 1;
-          transform: translate3d(0.86em, 0.03em, 0) scale3d(0.35, 0.5, 1);
-        }
-        26% {
-          opacity: 1;
-          transform: translate3d(0.86em, 0.03em, 0) scale3d(5.8, 0.42, 1);
-        }
-        34% {
-          opacity: 1;
-          transform: translate3d(0.86em, 0.03em, 0) scale3d(5.6, 0.44, 1);
-        }
-        55% {
-          opacity: 1;
-          transform: translate3d(-0.04em, 0.03em, 0) scale3d(0.88, 1.12, 1);
-        }
-        64%,
-        100% {
-          opacity: 1;
-          transform: translate3d(0, 0.03em, 0) scale3d(1, 1, 1);
-        }
+      .mtrack-loader {
+        margin-top: 26px;
+        width: min(64vw, 232px);
+        opacity: 0;
+        will-change: transform, opacity;
+        animation: mtrack-loader-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) 1s forwards;
       }
 
-      @keyframes mtrack-m-in {
-        0%,
-        33% {
-          opacity: 0;
-          transform: translate3d(-1.35em, 0, 0) scale3d(0.92, 0.92, 1);
-        }
-        43% {
-          opacity: 1;
-        }
-        55% {
-          opacity: 1;
-          transform: translate3d(0.09em, 0, 0) scale3d(1.03, 1.03, 1);
-        }
-        63% {
-          opacity: 1;
-          transform: translate3d(-0.025em, 0, 0) scale3d(0.995, 0.995, 1);
-        }
-        70%,
-        100% {
-          opacity: 1;
-          transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-        }
+      .mtrack-bar-track {
+        position: relative;
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.09);
+        overflow: visible;
       }
 
-      @keyframes mtrack-track-in {
-        0%,
-        33% {
-          opacity: 0;
-          transform: translate3d(1.55em, 0, 0) scale3d(0.92, 0.92, 1);
-        }
-        43% {
-          opacity: 1;
-        }
-        55% {
-          opacity: 1;
-          transform: translate3d(-0.09em, 0, 0) scale3d(1.03, 1.03, 1);
-        }
-        63% {
-          opacity: 1;
-          transform: translate3d(0.025em, 0, 0) scale3d(0.995, 0.995, 1);
-        }
-        70%,
-        100% {
-          opacity: 1;
-          transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-        }
+      .mtrack-bar-fill {
+        width: 100%;
+        height: 100%;
+        border-radius: 999px;
+        transform-origin: left center;
+        transform: scaleX(0);
+        background: linear-gradient(90deg, #00ff88 0%, #00e5ff 100%);
+        box-shadow: 0 0 12px rgba(0, 255, 136, 0.72);
+        will-change: transform;
       }
 
-      @keyframes mtrack-glow-pulse {
-        0% {
-          opacity: 0;
-          transform: scale3d(0.55, 0.55, 1);
-        }
-        28% {
-          opacity: 0.72;
-          transform: scale3d(1.18, 0.48, 1);
-        }
-        56% {
-          opacity: 0.95;
-          transform: scale3d(0.95, 0.95, 1);
-        }
-        78% {
-          opacity: 0.65;
-          transform: scale3d(1.05, 1.05, 1);
-        }
-        100% {
-          opacity: 0;
-          transform: scale3d(1.3, 1.3, 1);
-        }
+      .mtrack-bar-spark {
+        position: absolute;
+        top: 50%;
+        left: 0;
+        width: 7px;
+        height: 7px;
+        margin: -3.5px 0 0 -3.5px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow:
+          0 0 10px 2px #00ff88,
+          0 0 18px 3px rgba(0, 229, 255, 0.75);
+        opacity: 0;
+        transform: translate3d(0, 0, 0);
+        will-change: transform, opacity;
       }
 
-      @keyframes mtrack-lockup-zoom {
+      .mtrack-pct {
+        margin-top: 10px;
+        font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        color: #00ff88;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 0 10px rgba(0, 255, 136, 0.52);
+      }
+
+      @keyframes mtrack-frame-draw {
         from {
+          stroke-dashoffset: 1000;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes mtrack-dash-ignite {
+        0% {
+          opacity: 0;
+          transform: translate3d(0, 0.02em, 0) scale3d(0.25, 0.25, 1);
+        }
+        58% {
+          opacity: 1;
+          transform: translate3d(0, 0.02em, 0) scale3d(1.16, 1.16, 1);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0.02em, 0) scale3d(1, 1, 1);
+        }
+      }
+
+      @keyframes mtrack-m-slide {
+        0% {
+          opacity: 0;
+          transform: translate3d(-34px, 0, 0) scale3d(0.94, 0.94, 1);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+        }
+      }
+
+      @keyframes mtrack-track-slide {
+        0% {
+          opacity: 0;
+          transform: translate3d(38px, 0, 0) scale3d(0.94, 0.94, 1);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+        }
+      }
+
+      @keyframes mtrack-loader-in {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 8px, 0);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+      }
+
+      @keyframes mtrack-aura-green-anim {
+        0% {
+          opacity: 0;
+          transform: scale3d(0.75, 0.75, 1);
+        }
+        38% {
+          opacity: 0.95;
+          transform: scale3d(1.04, 1.04, 1);
+        }
+        82% {
+          opacity: 1;
           transform: scale3d(1, 1, 1);
         }
-        to {
-          transform: scale3d(1.12, 1.12, 1);
+        100% {
+          opacity: 0.4;
+          transform: scale3d(1.18, 1.18, 1);
         }
       }
 
-      @keyframes mtrack-splash-exit {
-        from {
-          opacity: 1;
-        }
-        to {
+      @keyframes mtrack-aura-cyan-anim {
+        0% {
           opacity: 0;
-          visibility: hidden;
+          transform: translate3d(28px, 34px, 0) scale3d(0.7, 0.7, 1);
+        }
+        45% {
+          opacity: 0.85;
+          transform: translate3d(18px, 24px, 0) scale3d(1.05, 1.05, 1);
+        }
+        100% {
+          opacity: 0.25;
+          transform: translate3d(36px, 42px, 0) scale3d(1.2, 1.2, 1);
+        }
+      }
+
+      @keyframes mtrack-flash-burst {
+        0% {
+          opacity: 0;
+        }
+        35% {
+          opacity: 0.95;
+        }
+        100% {
+          opacity: 0;
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #mtrack-splash {
-          animation: mtrack-splash-exit 0.35s ease 0.1s forwards;
+        .mtrack-frame-halo,
+        .mtrack-frame-stroke {
+          animation: none !important;
+          stroke-dashoffset: 0 !important;
         }
+        .mtrack-dash,
         .mtrack-m,
         .mtrack-track,
-        .mtrack-dash,
-        .mtrack-glow,
-        .mtrack-lockup {
+        .mtrack-loader,
+        .mtrack-aura-green,
+        .mtrack-aura-cyan {
           animation: none !important;
           opacity: 1 !important;
           transform: none !important;
         }
         .mtrack-dash {
-          transform: translate3d(0, 0.03em, 0) !important;
-        }
-        .mtrack-glow {
-          opacity: 0.45 !important;
+          transform: translate3d(0, 0.02em, 0) !important;
         }
       }
     </style>
@@ -266,48 +388,176 @@
   </head>
   <body>
     <div id="mtrack-splash" role="presentation" aria-hidden="true">
-      <div class="mtrack-glow"></div>
-      <div class="mtrack-lockup">
-        <span class="mtrack-m">M</span>
-        <span class="mtrack-dash">
-          <svg viewBox="0 0 44 12" fill="none" aria-hidden="true">
+      <div class="mtrack-aura-green"></div>
+      <div class="mtrack-aura-cyan"></div>
+      <div class="mtrack-stage">
+        <div class="mtrack-frame-wrap">
+          <svg viewBox="0 0 280 280" class="mtrack-frame-svg" aria-hidden="true">
             <defs>
-              <linearGradient id="mtrackDashGrad" x1="0" y1="6" x2="44" y2="6" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#34D399" />
-                <stop offset="50%" stop-color="#10B981" />
-                <stop offset="100%" stop-color="#34D399" />
+              <filter id="mtrackNeonBlur" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="7" />
+              </filter>
+              <linearGradient id="mtrackNeonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#00FF88" />
+                <stop offset="100%" stop-color="#00E5FF" />
               </linearGradient>
             </defs>
-            <rect x="1" y="1" width="42" height="10" rx="5" fill="url(#mtrackDashGrad)" />
+            <rect
+              class="mtrack-frame-halo"
+              x="14"
+              y="14"
+              width="252"
+              height="252"
+              rx="64"
+              pathLength="1000"
+              stroke="#00FF88"
+              stroke-width="11"
+              fill="none"
+              filter="url(#mtrackNeonBlur)"
+            />
+            <rect
+              class="mtrack-frame-stroke"
+              x="14"
+              y="14"
+              width="252"
+              height="252"
+              rx="64"
+              pathLength="1000"
+              stroke="url(#mtrackNeonGrad)"
+              stroke-width="3.6"
+              stroke-linecap="round"
+              fill="none"
+            />
+            <rect
+              class="mtrack-frame-flash"
+              x="14"
+              y="14"
+              width="252"
+              height="252"
+              rx="64"
+              stroke="#D1FFE9"
+              stroke-width="6"
+              fill="none"
+              filter="url(#mtrackNeonBlur)"
+            />
           </svg>
-        </span>
-        <span class="mtrack-track">Track</span>
+
+          <div class="mtrack-lockup">
+            <span class="mtrack-m">M</span>
+            <span class="mtrack-dash">
+              <svg viewBox="0 0 44 14" fill="none" aria-hidden="true">
+                <rect x="0.5" y="0.5" width="43" height="13" rx="6.5" fill="#00FF88" />
+                <rect x="6" y="4.5" width="32" height="5" rx="2.5" fill="#D1FFE9" opacity="0.92" />
+              </svg>
+            </span>
+            <span class="mtrack-track">Track</span>
+          </div>
+        </div>
+
+        <div class="mtrack-loader">
+          <div class="mtrack-bar-track" id="mtrack-bar-track">
+            <div class="mtrack-bar-fill" id="mtrack-bar-fill"></div>
+            <div class="mtrack-bar-spark" id="mtrack-bar-spark"></div>
+          </div>
+          <div class="mtrack-pct" id="mtrack-pct">0%</div>
+        </div>
       </div>
     </div>
     <script>
       (function () {
         var splash = document.getElementById('mtrack-splash');
-        if (!splash) return;
-        var reduced =
-          window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        var removed = false;
-        function removeSplash() {
-          if (removed) return;
-          removed = true;
+        if (!splash) {
+          document.documentElement.classList.remove('mtrack-splash-lock');
+          window.__MTRACK_SPLASH_DONE__ = true;
+          return;
+        }
+        var fill = document.getElementById('mtrack-bar-fill');
+        var spark = document.getElementById('mtrack-bar-spark');
+        var pctEl = document.getElementById('mtrack-pct');
+        var track = document.getElementById('mtrack-bar-track');
+
+        var start = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        var BAR_START = 1050;
+        var BAR_DURATION = 1250;
+        var EXIT_START = 2350;
+        var MIN_DURATION = 2850;
+        var exiting = false;
+        var cleaned = false;
+        var rafId = 0;
+
+        function easeInOutCubic(t) {
+          return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        function setProgress(p) {
+          var clamped = Math.max(0, Math.min(1, p));
+          if (fill) {
+            fill.style.transform = 'scaleX(' + clamped.toFixed(4) + ')';
+          }
+          if (spark && track) {
+            var w = track.offsetWidth || 232;
+            spark.style.transform = 'translate3d(' + (clamped * w).toFixed(2) + 'px, 0, 0)';
+            spark.style.opacity = clamped > 0.01 ? '1' : '0';
+          }
+          if (pctEl) {
+            pctEl.textContent = Math.round(clamped * 100) + '%';
+          }
+        }
+
+        function cleanup() {
+          if (cleaned) return;
+          cleaned = true;
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
           splash.style.pointerEvents = 'none';
+          document.documentElement.classList.remove('mtrack-splash-lock');
           if (splash.parentNode) {
             splash.parentNode.removeChild(splash);
           }
+          window.__MTRACK_SPLASH_DONE__ = true;
+          window.dispatchEvent(new CustomEvent('mtrack:splash-done'));
         }
-        window.setTimeout(function () {
-          if (!removed) splash.style.pointerEvents = 'none';
-        }, reduced ? 100 : 1420);
-        splash.addEventListener('animationend', function (e) {
-          if (e.animationName === 'mtrack-splash-exit') {
-            removeSplash();
+
+        function tick(now) {
+          if (cleaned) return;
+          var current = typeof now === 'number' ? now : Date.now();
+          var elapsed = current - start;
+
+          if (elapsed >= BAR_START && elapsed < BAR_START + BAR_DURATION) {
+            setProgress(easeInOutCubic((elapsed - BAR_START) / BAR_DURATION));
+          } else if (elapsed >= BAR_START + BAR_DURATION) {
+            setProgress(1);
           }
-        });
-        window.setTimeout(removeSplash, reduced ? 500 : 1900);
+
+          if (elapsed >= EXIT_START && !exiting) {
+            exiting = true;
+            setProgress(1);
+            splash.classList.add('is-exiting');
+            window.setTimeout(function () {
+              if (!cleaned) splash.style.pointerEvents = 'none';
+            }, 100);
+          }
+
+          if (elapsed >= MIN_DURATION) {
+            cleanup();
+            return;
+          }
+
+          rafId = window.requestAnimationFrame(tick);
+        }
+
+        rafId = window.requestAnimationFrame(tick);
+        window.setTimeout(function () {
+          if (!exiting && !cleaned) {
+            exiting = true;
+            setProgress(1);
+            splash.classList.add('is-exiting');
+            splash.style.pointerEvents = 'none';
+          }
+        }, EXIT_START + 80);
+        window.setTimeout(cleanup, 3150);
       })();
     </script>
     <div id="root"></div>

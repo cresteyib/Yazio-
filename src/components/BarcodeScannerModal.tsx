@@ -1,3 +1,4 @@
+import { LayoutGroup, motion } from 'framer-motion';
 import {
   Camera,
   Focus,
@@ -660,19 +661,33 @@ export function BarcodeScannerModal({
 
   return (
     <div
-      className={
-        isOpen
-          ? 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs'
-          : 'hidden'
-      }
+      data-mtrack-modal="true"
       aria-hidden={!isOpen}
       onClick={handleClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+      style={{
+        backgroundColor: 'rgba(0, 0, 0, 0.72)',
+        backdropFilter: 'blur(14px)',
+        WebkitBackdropFilter: 'blur(14px)',
+        opacity: isOpen ? 1 : 0,
+        visibility: isOpen ? 'visible' : 'hidden',
+        pointerEvents: isOpen ? 'auto' : 'none',
+        transition: 'opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s',
+      }}
     >
       <div
-        className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
+        className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 mtrack-sheet-surface"
+        style={{
+          transform: isOpen ? 'translate3d(0, 0, 0)' : 'translate3d(0, 100%, 0)',
+          transition: 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
+        <div
+          className="w-9 h-1 rounded-full mx-auto mb-3 opacity-35 sm:hidden"
+          style={{ backgroundColor: 'var(--text-secondary)' }}
+          aria-hidden="true"
+        />
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2.5">
             <div
@@ -699,35 +714,48 @@ export function BarcodeScannerModal({
         </div>
 
         {/* Sélecteur de mode */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl yazio-elevated mb-4">
-          {[
-            { id: 'camera' as ScanTab, label: 'Caméra', icon: Camera },
-            { id: 'photo' as ScanTab, label: 'Photo', icon: ImagePlus },
-            { id: 'manual' as ScanTab, label: 'Code EAN', icon: Keyboard },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = scanTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setErrorMsg('');
-                  setNotFoundCode(null);
-                  setScanTab(tab.id);
-                }}
-                className="py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
-                style={{
-                  backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                  color: active ? 'var(--accent-emerald)' : 'var(--text-secondary)',
-                }}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <LayoutGroup id="barcode-scan-tabs">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl yazio-elevated mb-4">
+            {[
+              { id: 'camera' as ScanTab, label: 'Caméra', icon: Camera },
+              { id: 'photo' as ScanTab, label: 'Photo', icon: ImagePlus },
+              { id: 'manual' as ScanTab, label: 'Code EAN', icon: Keyboard },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = scanTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('');
+                    setNotFoundCode(null);
+                    setScanTab(tab.id);
+                  }}
+                  className="relative py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                  style={{
+                    color: active ? 'var(--accent-emerald)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {active && (
+                    <motion.div
+                      layoutId="barcode-scan-tab-pill"
+                      className="absolute inset-0 rounded-xl"
+                      style={{
+                        backgroundColor: 'var(--bg-card)',
+                        border: '1px solid rgba(0, 255, 136, 0.34)',
+                        boxShadow: '0 0 14px -6px rgba(0, 255, 136, 0.45)',
+                      }}
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    />
+                  )}
+                  <Icon className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </LayoutGroup>
 
         {/* Canvas caché pour capture des frames vidéo */}
         <canvas ref={canvasRef} className="hidden" />

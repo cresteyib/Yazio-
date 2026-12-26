@@ -35,27 +35,50 @@ export function GlassNavBar({ activeTab, onSelectTab }: GlassNavBarProps) {
                   onClick={() => onSelectTab(item.id)}
                   aria-current={active ? 'page' : undefined}
                   whileTap={{ scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                   className="relative flex flex-col items-center justify-center py-2 px-0.5 rounded-[22px] select-none outline-none"
                   style={{
                     color: active ? 'var(--accent-emerald)' : 'var(--text-secondary)',
                   }}
                 >
                   {active && (
-                    <motion.div
-                      layoutId="apple-glass-nav-pill"
-                      className="absolute inset-0 rounded-[22px] apple-glass-active-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
-                    />
+                    <>
+                      <motion.div
+                        layoutId="apple-glass-nav-pill"
+                        className="absolute inset-0 rounded-[22px] apple-glass-active-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.8 }}
+                      />
+                      <motion.span
+                        layoutId="apple-glass-nav-indicator"
+                        aria-hidden="true"
+                        className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full z-20"
+                        style={{
+                          backgroundColor: '#00FF88',
+                          boxShadow: '0 0 12px #00FF88, 0 0 4px #D1FFE9',
+                        }}
+                        transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.7 }}
+                      />
+                    </>
                   )}
 
                   <motion.div
                     className="relative z-10 flex items-center justify-center"
-                    animate={{
-                      y: active ? -1.5 : 0,
-                      scale: active ? 1.08 : 1,
+                    animate={
+                      active
+                        ? {
+                            y: [0, -3.5, 0, -1.5],
+                            scale: [1, 1.24, 0.95, 1.08],
+                          }
+                        : { y: 0, scale: 1 }
+                    }
+                    transition={
+                      active
+                        ? { duration: 0.44, times: [0, 0.35, 0.68, 1], ease: [0.22, 1, 0.36, 1] }
+                        : { type: 'spring', stiffness: 420, damping: 28 }
+                    }
+                    style={{
+                      filter: active ? 'drop-shadow(0 0 7px rgba(0, 255, 136, 0.65))' : 'none',
                     }}
-                    transition={{ type: 'spring', stiffness: 460, damping: 26 }}
                   >
                     <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 1.9} />
                   </motion.div>

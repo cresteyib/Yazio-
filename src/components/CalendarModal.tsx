@@ -10,6 +10,8 @@ import {
   toDateKey,
 } from '../utils/nutrition';
 
+import { AppleBottomSheet } from './AppleMotion';
+
 interface CalendarModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -23,8 +25,6 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
   const initialDate = parseDateKey(selectedDate);
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
-
-  if (!isOpen) return null;
 
   const todayKey = toDateKey();
   const yesterdayKey = addDays(todayKey, -1);
@@ -79,15 +79,13 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs"
-      onClick={onClose}
+    <AppleBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Calendrier du journal"
+      sheetClassName="w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5"
     >
-      <div
-        className="w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div>
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold tracking-tight">Calendrier du journal</h3>
           <button
@@ -116,7 +114,7 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
                 className="py-2 px-3 rounded-xl text-xs font-semibold transition-all"
                 style={{
                   backgroundColor: active ? 'var(--accent-emerald)' : 'var(--bg-elevated)',
-                  color: active ? '#FFFFFF' : 'var(--text-primary)',
+                  color: active ? 'var(--on-emerald)' : 'var(--text-primary)',
                 }}
               >
                 {item.label}
@@ -196,7 +194,7 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
                     ? 'var(--bg-elevated)'
                     : 'transparent',
                   color: isSelected
-                    ? '#FFFFFF'
+                    ? 'var(--on-emerald)'
                     : isToday
                     ? 'var(--accent-emerald)'
                     : 'var(--text-primary)',
@@ -206,7 +204,7 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
                 {stats.calories > 0 && (
                   <span
                     className="text-[8px] font-bold leading-none mt-0.5"
-                    style={{ color: isSelected ? '#FFFFFF' : 'var(--accent-emerald)' }}
+                    style={{ color: isSelected ? 'var(--on-emerald)' : 'var(--accent-emerald)' }}
                   >
                     {stats.calories}
                   </span>
@@ -231,6 +229,6 @@ export function CalendarModal({ isOpen, onClose, onOpenFullCalendar }: CalendarM
           </button>
         )}
       </div>
-    </div>
+    </AppleBottomSheet>
   );
 }

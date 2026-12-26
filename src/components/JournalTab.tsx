@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   Calendar,
@@ -20,6 +21,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { FoodItem, MealEntry, MealType } from '../types';
+import { AnimatedNumber } from './AppleMotion';
 import {
   addDays,
   getRelativeDateLabel,
@@ -182,7 +184,7 @@ export function JournalTab({
                 key={dateKey}
                 type="button"
                 onClick={() => setSelectedDate(dateKey)}
-                className="py-2 rounded-2xl flex flex-col items-center justify-center transition-all active:scale-95"
+                className="py-2 rounded-2xl flex flex-col items-center justify-center transition-all"
                 style={{
                   backgroundColor: active
                     ? 'var(--accent-emerald)'
@@ -190,13 +192,13 @@ export function JournalTab({
                     ? 'var(--accent-emerald-soft)'
                     : 'var(--bg-card)',
                   border: active ? '1px solid var(--accent-emerald)' : '1px solid var(--border-color)',
-                  color: active ? '#FFFFFF' : isToday ? 'var(--accent-emerald)' : 'var(--text-secondary)',
+                  color: active ? 'var(--on-emerald)' : isToday ? 'var(--accent-emerald)' : 'var(--text-secondary)',
                 }}
               >
                 <span className="text-[10px] font-semibold uppercase tracking-wide">{weekday}</span>
                 <span
                   className="text-sm font-bold tabular-nums mt-0.5"
-                  style={{ color: active ? '#FFFFFF' : 'var(--text-primary)' }}
+                  style={{ color: active ? 'var(--on-emerald)' : 'var(--text-primary)' }}
                 >
                   {dayNum}
                 </span>
@@ -211,7 +213,9 @@ export function JournalTab({
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-5">
           {/* Calories consommées */}
           <div className="text-center">
-            <div className="text-xl font-extrabold tabular-nums">{totals.consumed}</div>
+            <div className="text-xl font-extrabold tabular-nums">
+              <AnimatedNumber value={totals.consumed} />
+            </div>
             <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
               Consommées
             </div>
@@ -219,7 +223,16 @@ export function JournalTab({
 
           {/* Anneau SVG central animé */}
           <div className="relative w-[144px] h-[144px] flex items-center justify-center">
-            <svg className="w-full h-full -rotate-90" viewBox="0 0 140 140" aria-label="Anneau des calories restantes">
+            <svg
+              className="w-full h-full -rotate-90"
+              viewBox="0 0 140 140"
+              aria-label="Anneau des calories restantes"
+              style={{
+                filter: isOverBudget
+                  ? 'drop-shadow(0 0 8px rgba(255, 77, 106, 0.48))'
+                  : 'drop-shadow(0 0 8px rgba(0, 255, 136, 0.44))',
+              }}
+            >
               <circle
                 cx="70"
                 cy="70"
@@ -246,13 +259,13 @@ export function JournalTab({
                 className="text-[28px] leading-none font-extrabold tabular-nums tracking-tight"
                 style={{ color: isOverBudget ? 'var(--accent-danger)' : 'var(--text-primary)' }}
               >
-                {Math.abs(totals.remaining)}
+                <AnimatedNumber value={Math.abs(totals.remaining)} />
               </span>
               <span className="text-[11px] font-semibold mt-1" style={{ color: 'var(--text-secondary)' }}>
                 {isOverBudget ? 'kcal en trop' : 'Restantes'}
               </span>
               <span className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                Obj. {goals.calories} kcal
+                Obj. <AnimatedNumber value={goals.calories} /> kcal
               </span>
             </div>
           </div>
@@ -260,7 +273,7 @@ export function JournalTab({
           {/* Calories brûlées / actives Garmin */}
           <div className="text-center">
             <div className="text-xl font-extrabold tabular-nums" style={{ color: 'var(--accent-amber)' }}>
-              {totals.burned}
+              <AnimatedNumber value={totals.burned} />
             </div>
             <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
               {goals.garminApplied && totals.manualBurned === 0 ? 'Actives Garmin' : 'Brûlées'}
@@ -348,7 +361,7 @@ export function JournalTab({
               { label: 'Protéines', value: totals.protein, target: goals.protein, color: 'var(--accent-emerald)' },
               { label: 'Lipides', value: totals.fat, target: goals.fat, color: 'var(--accent-amber)' },
             ].map((macro) => {
-              const pct = Math.min(100, Math.round((macro.value / Math.max(1, macro.target)) * 100));
+              const ratio = Math.max(0, Math.min(1, macro.value / Math.max(1, macro.target)));
               return (
                 <div key={macro.label}>
                   <div className="flex items-center justify-between text-[11px] font-semibold mb-1.5">
@@ -359,12 +372,19 @@ export function JournalTab({
                     style={{ backgroundColor: 'var(--ring-track)' }}
                   >
                     <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${pct}%`, backgroundColor: macro.color }}
+                      className="h-full w-full rounded-full"
+                      style={{
+                        backgroundColor: macro.color,
+                        transformOrigin: 'left center',
+                        transform: `scaleX(${ratio})`,
+                        boxShadow: ratio > 0 ? `0 0 10px -1px ${macro.color}` : 'none',
+                        transition: 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
+                        willChange: 'transform',
+                      }}
                     />
                   </div>
                   <div className="text-[11px] font-bold tabular-nums">
-                    {macro.value}{' '}
+                    <AnimatedNumber value={macro.value} />{' '}
                     <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
                       / {macro.target} g
                     </span>
@@ -607,44 +627,51 @@ export function JournalTab({
 
               {entries.length > 0 && (
                 <div className="mt-3 pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
-                  {entries.map((entry) => (
-                    <div
-                      key={entry.id}
-                      onClick={() => openEditEntry(mealType, entry)}
-                      className="flex items-center justify-between gap-2 py-1.5 px-2 -mx-2 rounded-xl cursor-pointer transition-colors hover:bg-white/[0.03]"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-lg shrink-0">{entry.emoji}</span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold truncate">{entry.name}</div>
-                          {entry.brand && (
-                            <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                              {entry.brand}
+                  <AnimatePresence initial={false}>
+                    {entries.map((entry) => (
+                      <motion.div
+                        key={entry.id}
+                        layout
+                        initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, x: -16, scale: 0.96, transition: { duration: 0.2 } }}
+                        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                        onClick={() => openEditEntry(mealType, entry)}
+                        className="mtrack-pressable flex items-center justify-between gap-2 py-1.5 px-2 -mx-2 rounded-xl cursor-pointer transition-colors hover:bg-white/[0.03]"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-lg shrink-0">{entry.emoji}</span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{entry.name}</div>
+                            {entry.brand && (
+                              <div className="text-[10px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                                {entry.brand}
+                              </div>
+                            )}
+                            <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                              {entry.grams} g · P {entry.protein}g · G {entry.carbs}g · L {entry.fat}g
                             </div>
-                          )}
-                          <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                            {entry.grams} g · P {entry.protein}g · G {entry.carbs}g · L {entry.fat}g
                           </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs font-bold tabular-nums">{entry.calories} kcal</span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeMealEntry(mealType, entry.id);
-                          }}
-                          aria-label={`Supprimer ${entry.name}`}
-                          className="p-1.5 rounded-lg"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-bold tabular-nums">{entry.calories} kcal</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeMealEntry(mealType, entry.id);
+                            }}
+                            aria-label={`Supprimer ${entry.name}`}
+                            className="p-1.5 rounded-lg"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
             </div>
@@ -674,7 +701,7 @@ export function JournalTab({
             type="button"
             onClick={() => setWaterGlasses(currentDayLog.waterGlasses + 1)}
             aria-label="Ajouter un verre d’eau de 250 ml"
-            className="px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1 transition-transform active:scale-95"
+            className="px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1"
             style={{ backgroundColor: 'var(--accent-blue)' }}
           >
             <Plus className="w-3.5 h-3.5" /> 250 ml
@@ -693,23 +720,28 @@ export function JournalTab({
                   setWaterGlasses(filled && glassNum === currentDayLog.waterGlasses ? glassNum - 1 : glassNum)
                 }
                 aria-label={`Verre d’eau ${glassNum} (250 ml)`}
-                className="h-12 rounded-xl relative overflow-hidden flex items-end justify-center transition-transform active:scale-90"
+                className="h-12 rounded-xl relative overflow-hidden flex items-end justify-center"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
                   border: filled ? '1.5px solid var(--accent-blue)' : '1px solid var(--border-subtle)',
+                  boxShadow: filled ? '0 0 12px -4px rgba(0, 229, 255, 0.55)' : 'none',
                 }}
               >
                 <div
-                  className={`w-full transition-all duration-300 ${filled ? 'animate-water-fill' : ''}`}
+                  className={`w-full h-full ${filled ? 'animate-water-fill' : ''}`}
                   style={{
-                    height: filled ? '82%' : '0%',
-                    background: 'linear-gradient(180deg, #60A5FA 0%, #3B82F6 100%)',
-                    opacity: filled ? 0.9 : 0,
+                    transformOrigin: 'bottom center',
+                    transform: filled ? 'scaleY(0.84)' : 'scaleY(0)',
+                    background: 'linear-gradient(180deg, #00E5FF 0%, #0284C7 100%)',
+                    opacity: filled ? 0.92 : 0,
+                    transition:
+                      'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease',
+                    willChange: 'transform, opacity',
                   }}
                 />
                 <span
                   className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums"
-                  style={{ color: filled ? '#FFFFFF' : 'var(--text-muted)' }}
+                  style={{ color: filled ? 'var(--on-blue)' : 'var(--text-muted)' }}
                 >
                   {filled ? '✓' : '250'}
                 </span>
@@ -741,7 +773,7 @@ export function JournalTab({
             type="button"
             onClick={() => setActivityModalOpen(true)}
             aria-label="Ajouter une activité sportive"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white transition-transform active:scale-90"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-white"
             style={{ backgroundColor: 'var(--accent-amber)' }}
           >
             <Plus className="w-5 h-5" />
@@ -760,33 +792,43 @@ export function JournalTab({
           </button>
         ) : (
           <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-            {currentDayLog.activities.map((act) => (
-              <div key={act.id} className="flex items-center justify-between py-1">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-lg">{act.emoji}</span>
-                  <div>
-                    <div className="text-xs font-semibold">{act.name}</div>
-                    <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {act.durationMin} min
+            <AnimatePresence initial={false}>
+              {currentDayLog.activities.map((act) => (
+                <motion.div
+                  key={act.id}
+                  layout
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: -16, scale: 0.96, transition: { duration: 0.2 } }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center justify-between py-1"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-lg">{act.emoji}</span>
+                    <div>
+                      <div className="text-xs font-semibold">{act.name}</div>
+                      <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        {act.durationMin} min
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--accent-amber)' }}>
-                    +{act.caloriesBurned} kcal
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removeActivity(act.id)}
-                    aria-label={`Supprimer ${act.name}`}
-                    className="p-1.5 rounded-lg"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--accent-amber)' }}>
+                      +{act.caloriesBurned} kcal
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeActivity(act.id)}
+                      aria-label={`Supprimer ${act.name}`}
+                      className="p-1.5 rounded-lg"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </motion.div>
+              ))}
+            </AnimatePresence>
           </div>
         )}
 

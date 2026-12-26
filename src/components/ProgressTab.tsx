@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import { Plus, Scale, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import { calculateBmi, parseDateKey, toDateKey } from '../utils/nutrition';
+import { AnimatedNumber } from './AppleMotion';
 
 export function ProgressTab() {
   const { profile, weightHistory, addWeightEntry, removeWeightEntry } = useYazio();
@@ -70,7 +72,9 @@ export function ProgressTab() {
           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
             Poids actuel
           </div>
-          <div className="text-lg font-extrabold tabular-nums mt-0.5">{currentWeight.toFixed(1)} kg</div>
+          <div className="text-lg font-extrabold tabular-nums mt-0.5">
+            <AnimatedNumber value={currentWeight} decimals={1} /> kg
+          </div>
           <div className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
             Obj. {profile.targetWeightKg.toFixed(1)} kg
           </div>
@@ -97,7 +101,7 @@ export function ProgressTab() {
             IMC
           </div>
           <div className="text-lg font-extrabold tabular-nums mt-0.5" style={{ color: 'var(--accent-blue)' }}>
-            {bmi.value.toFixed(1)}
+            <AnimatedNumber value={bmi.value} decimals={1} />
           </div>
           <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
             {toGoal === 0 ? 'Objectif atteint' : `${toGoal > 0 ? '-' : '+'}${Math.abs(toGoal).toFixed(1)} kg rest.`}
@@ -131,8 +135,8 @@ export function ProgressTab() {
           <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto overflow-visible">
             <defs>
               <linearGradient id="weightAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#10B981" stopOpacity="0.32" />
-                <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
+                <stop offset="0%" stopColor="#00FF88" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#00FF88" stopOpacity="0.0" />
               </linearGradient>
             </defs>
 
@@ -190,6 +194,7 @@ export function ProgressTab() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 points={polylinePoints}
+                style={{ filter: 'drop-shadow(0 0 6px rgba(0, 255, 136, 0.48))' }}
               />
             )}
 
@@ -279,46 +284,53 @@ export function ProgressTab() {
       <section className="yazio-card p-4">
         <h3 className="text-sm font-bold mb-3">Historique des pesées</h3>
         <div className="space-y-2">
-          {[...sorted].reverse().map((item, idx, arr) => {
-            const prev = arr[idx + 1];
-            const diff = prev ? Math.round((item.weightKg - prev.weightKg) * 10) / 10 : 0;
-            return (
-              <div
-                key={item.id}
-                className="flex items-center justify-between p-2.5 rounded-xl yazio-elevated text-xs"
-              >
-                <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  {new Intl.DateTimeFormat('fr-FR', {
-                    weekday: 'short',
-                    day: 'numeric',
-                    month: 'long',
-                  }).format(parseDateKey(item.date))}
-                </span>
-                <div className="flex items-center gap-2.5">
-                  {prev && diff !== 0 && (
-                    <span
-                      className="text-[11px] font-semibold tabular-nums"
-                      style={{ color: diff < 0 ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}
-                    >
-                      {diff > 0 ? `+${diff.toFixed(1)}` : diff.toFixed(1)} kg
-                    </span>
-                  )}
-                  <span className="font-extrabold tabular-nums">{item.weightKg.toFixed(1)} kg</span>
-                  {sorted.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeWeightEntry(item.id)}
-                      aria-label="Supprimer cette pesée"
-                      className="p-1 rounded-md"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          <AnimatePresence initial={false}>
+            {[...sorted].reverse().map((item, idx, arr) => {
+              const prev = arr[idx + 1];
+              const diff = prev ? Math.round((item.weightKg - prev.weightKg) * 10) / 10 : 0;
+              return (
+                <motion.div
+                  key={item.id}
+                  layout
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: -16, scale: 0.96, transition: { duration: 0.2 } }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center justify-between p-2.5 rounded-xl yazio-elevated text-xs"
+                >
+                  <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {new Intl.DateTimeFormat('fr-FR', {
+                      weekday: 'short',
+                      day: 'numeric',
+                      month: 'long',
+                    }).format(parseDateKey(item.date))}
+                  </span>
+                  <div className="flex items-center gap-2.5">
+                    {prev && diff !== 0 && (
+                      <span
+                        className="text-[11px] font-semibold tabular-nums"
+                        style={{ color: diff < 0 ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}
+                      >
+                        {diff > 0 ? `+${diff.toFixed(1)}` : diff.toFixed(1)} kg
+                      </span>
+                    )}
+                    <span className="font-extrabold tabular-nums">{item.weightKg.toFixed(1)} kg</span>
+                    {sorted.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeWeightEntry(item.id)}
+                        aria-label="Supprimer cette pesée"
+                        className="p-1 rounded-md"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
         </div>
       </section>
     </div>

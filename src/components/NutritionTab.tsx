@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { MealType, MenuDietStyle } from '../types';
+import { AnimatedNumber } from './AppleMotion';
 import {
   getRelativeDateLabel,
   MEAL_META,
@@ -250,7 +251,7 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
               </span>
             </div>
             <div className="text-2xl font-extrabold tabular-nums mt-0.5">
-              {goals.calories}{' '}
+              <AnimatedNumber value={goals.calories} />{' '}
               <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
                 kcal / jour
               </span>
@@ -261,7 +262,7 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
             <button
               type="button"
               onClick={resetCustomMacros}
-              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 yazio-elevated transition-transform active:scale-95"
+              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 yazio-elevated"
               style={{ color: 'var(--text-secondary)' }}
             >
               <RotateCcw className="w-3 h-3" /> Auto
@@ -296,19 +297,25 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
             <div className="text-[10px] font-bold uppercase" style={{ color: 'var(--accent-emerald)' }}>
               Protéines · {proteinPct}%
             </div>
-            <div className="text-sm font-extrabold">{goals.protein} g</div>
+            <div className="text-sm font-extrabold">
+              <AnimatedNumber value={goals.protein} /> g
+            </div>
           </div>
           <div className="p-2 rounded-xl" style={{ backgroundColor: 'var(--accent-blue-soft)' }}>
             <div className="text-[10px] font-bold uppercase" style={{ color: 'var(--accent-blue)' }}>
               Glucides · {carbsPct}%
             </div>
-            <div className="text-sm font-extrabold">{goals.carbs} g</div>
+            <div className="text-sm font-extrabold">
+              <AnimatedNumber value={goals.carbs} /> g
+            </div>
           </div>
           <div className="p-2 rounded-xl" style={{ backgroundColor: 'var(--accent-amber-soft)' }}>
             <div className="text-[10px] font-bold uppercase" style={{ color: 'var(--accent-amber)' }}>
               Lipides · {fatPct}%
             </div>
-            <div className="text-sm font-extrabold">{goals.fat} g</div>
+            <div className="text-sm font-extrabold">
+              <AnimatedNumber value={goals.fat} /> g
+            </div>
           </div>
         </div>
       </section>
@@ -331,13 +338,16 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
                 type="button"
                 onClick={() => setSubTab(tab.id)}
                 className="relative py-2 px-2 rounded-2xl flex items-center justify-center gap-1.5 text-xs font-bold transition-colors"
-                style={{ color: active ? '#FFFFFF' : 'var(--text-secondary)' }}
+                style={{ color: active ? 'var(--on-emerald)' : 'var(--text-secondary)' }}
               >
                 {active && (
                   <motion.div
                     layoutId="nutrition-subtab"
                     className="absolute inset-0 rounded-2xl"
-                    style={{ backgroundColor: 'var(--accent-emerald)' }}
+                    style={{
+                      backgroundColor: 'var(--accent-emerald)',
+                      boxShadow: '0 0 18px -4px rgba(0, 255, 136, 0.55)',
+                    }}
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                   />
                 )}
@@ -354,10 +364,10 @@ export function NutritionTab({ onNavigateToJournal }: NutritionTabProps) {
         {subTab === 'goals' && (
           <motion.div
             key="sub-goals"
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-4"
           >
             {/* Préréglages rapides */}

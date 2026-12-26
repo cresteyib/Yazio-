@@ -1,8 +1,10 @@
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { ArrowLeft, Check, Plus, Search, Sparkles, Star, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
 import type { FoodCategory, FoodItem, MealEntry, MealType } from '../types';
 import { computeMacrosForGrams, MEAL_META, normalizeText } from '../utils/nutrition';
+import { AnimatedNumber, AppleBottomSheet } from './AppleMotion';
 
 interface FoodModalProps {
   isOpen: boolean;
@@ -200,15 +202,15 @@ function FoodModalContent({
     const quickPresets = Array.from(new Set([50, 100, 150, 200, pickedFood.defaultGrams])).sort((a, b) => a - b);
 
     return (
-      <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-xs"
-        onClick={onClose}
+      <motion.div
+        key="food-portion"
+        initial={{ opacity: 0, x: 16 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: 16 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        className="w-full max-h-[86dvh] overflow-y-auto p-5"
       >
-        <div
-          className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
-          style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div>
           <div className="flex items-center justify-between mb-4">
             <button
               type="button"
@@ -392,7 +394,7 @@ function FoodModalContent({
                 Calories
               </div>
               <div className="text-base font-extrabold tabular-nums mt-0.5" style={{ color: 'var(--accent-emerald)' }}>
-                {live.calories}
+                <AnimatedNumber value={live.calories} />
               </div>
               <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 kcal
@@ -403,7 +405,7 @@ function FoodModalContent({
                 Glucides
               </div>
               <div className="text-base font-bold tabular-nums mt-0.5" style={{ color: 'var(--accent-blue)' }}>
-                {live.carbs}g
+                <AnimatedNumber value={live.carbs} decimals={1} />g
               </div>
               <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 {Math.round((live.carbs * 4 * 100) / Math.max(1, live.calories))}%
@@ -414,7 +416,7 @@ function FoodModalContent({
                 Protéines
               </div>
               <div className="text-base font-bold tabular-nums mt-0.5" style={{ color: 'var(--accent-emerald)' }}>
-                {live.protein}g
+                <AnimatedNumber value={live.protein} decimals={1} />g
               </div>
               <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 {Math.round((live.protein * 4 * 100) / Math.max(1, live.calories))}%
@@ -425,7 +427,7 @@ function FoodModalContent({
                 Lipides
               </div>
               <div className="text-base font-bold tabular-nums mt-0.5" style={{ color: 'var(--accent-amber)' }}>
-                {live.fat}g
+                <AnimatedNumber value={live.fat} decimals={1} />g
               </div>
               <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 {Math.round((live.fat * 9 * 100) / Math.max(1, live.calories))}%
@@ -436,7 +438,7 @@ function FoodModalContent({
           <button
             type="button"
             onClick={handleConfirmPortion}
-            className="w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
+            className="w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             <Check className="w-4 h-4" />
@@ -445,22 +447,22 @@ function FoodModalContent({
               : `Ajouter à ${MEAL_META[targetMeal].label} (${live.calories} kcal)`}
           </button>
         </div>
-      </div>
+      </motion.div>
     );
   }
 
   const showFrequentSection = selectedCategory === 'Tout' && !query.trim() && frequentFoods.length > 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-xs"
-      onClick={onClose}
+    <motion.div
+      key="food-search"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      className="w-full h-[84dvh] flex flex-col overflow-hidden"
     >
-      <div
-        className="w-full max-w-[430px] h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden animate-sheet-up"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="flex-1 flex flex-col min-h-0">
         {/* Header */}
         <div className="p-4 pb-3 border-b" style={{ borderColor: 'var(--border-color)' }}>
           <div className="flex items-center justify-between mb-3">
@@ -481,31 +483,55 @@ function FoodModalContent({
           </div>
 
           {/* Switch Rechercher / Créer un aliment */}
-          <div className="grid grid-cols-2 p-1 rounded-2xl yazio-elevated">
-            <button
-              type="button"
-              onClick={() => setMode('search')}
-              className="py-2 rounded-xl text-xs font-bold transition-all"
-              style={{
-                backgroundColor: mode === 'search' ? 'var(--bg-card)' : 'transparent',
-                color: mode === 'search' ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              Rechercher un aliment
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('create')}
-              className="py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5"
-              style={{
-                backgroundColor: mode === 'create' ? 'var(--bg-card)' : 'transparent',
-                color: mode === 'create' ? 'var(--accent-emerald)' : 'var(--text-secondary)',
-              }}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Créer un aliment
-            </button>
-          </div>
+          <LayoutGroup id="food-modal-mode">
+            <div className="grid grid-cols-2 p-1 rounded-2xl yazio-elevated gap-1">
+              <button
+                type="button"
+                onClick={() => setMode('search')}
+                className="relative py-2 rounded-xl text-xs font-bold transition-colors"
+                style={{
+                  color: mode === 'search' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                }}
+              >
+                {mode === 'search' && (
+                  <motion.div
+                    layoutId="food-modal-mode-pill"
+                    className="absolute inset-0 rounded-xl"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid rgba(0, 255, 136, 0.28)',
+                      boxShadow: '0 0 14px -6px rgba(0, 255, 136, 0.45)',
+                    }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  />
+                )}
+                <span className="relative z-10">Rechercher un aliment</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('create')}
+                className="relative py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                style={{
+                  color: mode === 'create' ? 'var(--accent-emerald)' : 'var(--text-secondary)',
+                }}
+              >
+                {mode === 'create' && (
+                  <motion.div
+                    layoutId="food-modal-mode-pill"
+                    className="absolute inset-0 rounded-xl"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid rgba(0, 255, 136, 0.36)',
+                      boxShadow: '0 0 14px -6px rgba(0, 255, 136, 0.5)',
+                    }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  />
+                )}
+                <Sparkles className="relative z-10 w-3.5 h-3.5" />
+                <span className="relative z-10">Créer un aliment</span>
+              </button>
+            </div>
+          </LayoutGroup>
         </div>
 
         {mode === 'search' ? (
@@ -856,7 +882,7 @@ function FoodModalContent({
           </form>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -867,16 +893,24 @@ export function FoodModal({
   editingEntry,
   onClose,
 }: FoodModalProps) {
-  if (!isOpen) return null;
   const modalKey = `${initialMealType}-${initialFood?.id ?? 'none'}-${editingEntry?.entry.id ?? 'new'}`;
 
   return (
-    <FoodModalContent
-      key={modalKey}
-      initialMealType={initialMealType}
-      initialFood={initialFood}
-      editingEntry={editingEntry}
+    <AppleBottomSheet
+      isOpen={isOpen}
       onClose={onClose}
-    />
+      ariaLabel="Ajouter un aliment"
+      sheetClassName="w-full max-w-[430px] max-h-[92dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden pt-2"
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <FoodModalContent
+          key={modalKey}
+          initialMealType={initialMealType}
+          initialFood={initialFood}
+          editingEntry={editingEntry}
+          onClose={onClose}
+        />
+      </AnimatePresence>
+    </AppleBottomSheet>
   );
 }

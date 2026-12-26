@@ -1,3 +1,4 @@
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { Calendar, ChevronLeft, ChevronRight, Droplets, Flame } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useYazio } from '../context/YazioContext';
@@ -45,9 +46,9 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     key: 'calories',
     label: 'Calories',
     unit: 'kcal',
-    stroke: '#8B5CF6',
-    softBg: 'rgba(139, 92, 246, 0.14)',
-    textColor: '#8B5CF6',
+    stroke: '#A855F7',
+    softBg: 'rgba(168, 85, 247, 0.14)',
+    textColor: '#C084FC',
     gradId: 'cal-curve-grad',
     fallbackMax: 2000,
   },
@@ -55,7 +56,7 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     key: 'protein',
     label: 'Protéines',
     unit: 'g',
-    stroke: '#10B981',
+    stroke: '#00FF88',
     softBg: 'var(--accent-emerald-soft)',
     textColor: 'var(--accent-emerald)',
     gradId: 'pro-curve-grad',
@@ -65,7 +66,7 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     key: 'carbs',
     label: 'Glucides',
     unit: 'g',
-    stroke: '#3B82F6',
+    stroke: '#00E5FF',
     softBg: 'var(--accent-blue-soft)',
     textColor: 'var(--accent-blue)',
     gradId: 'carb-curve-grad',
@@ -75,7 +76,7 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     key: 'fat',
     label: 'Lipides',
     unit: 'g',
-    stroke: '#F59E0B',
+    stroke: '#FFB800',
     softBg: 'var(--accent-amber-soft)',
     textColor: 'var(--accent-amber)',
     gradId: 'fat-curve-grad',
@@ -908,57 +909,81 @@ export function CalendarTab({ onOpenDayInJournal }: CalendarTabProps) {
 
         {/* Sélecteur de période & mode de courbes */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex p-1 rounded-xl yazio-elevated gap-1">
-            {(
-              [
-                { id: '7d', label: '7 jours' },
-                { id: '14d', label: '14 jours' },
-                { id: 'month', label: 'Mois' },
-              ] as const
-            ).map((opt) => {
-              const active = rangeMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setRangeMode(opt.id)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all"
-                  style={{
-                    backgroundColor: active ? 'var(--accent-emerald)' : 'transparent',
-                    color: active ? '#FFFFFF' : 'var(--text-secondary)',
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+          <LayoutGroup id="calendar-range-group">
+            <div className="inline-flex p-1 rounded-xl yazio-elevated gap-1">
+              {(
+                [
+                  { id: '7d', label: '7 jours' },
+                  { id: '14d', label: '14 jours' },
+                  { id: 'month', label: 'Mois' },
+                ] as const
+              ).map((opt) => {
+                const active = rangeMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRangeMode(opt.id)}
+                    className="relative px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors"
+                    style={{
+                      color: active ? 'var(--on-emerald)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {active && (
+                      <motion.div
+                        layoutId="calendar-range-pill"
+                        className="absolute inset-0 rounded-lg"
+                        style={{
+                          backgroundColor: 'var(--accent-emerald)',
+                          boxShadow: '0 0 14px -4px rgba(0, 255, 136, 0.55)',
+                        }}
+                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
 
-          <div className="inline-flex p-1 rounded-xl yazio-elevated gap-1">
-            {(
-              [
-                { id: 'stacked', label: 'Séparées' },
-                { id: 'overlay', label: 'Superposées' },
-              ] as const
-            ).map((opt) => {
-              const active = chartMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setChartMode(opt.id)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all"
-                  style={{
-                    backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                    color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    boxShadow: active ? '0 1px 4px rgba(0,0,0,0.18)' : 'none',
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+          <LayoutGroup id="calendar-chart-group">
+            <div className="inline-flex p-1 rounded-xl yazio-elevated gap-1">
+              {(
+                [
+                  { id: 'stacked', label: 'Séparées' },
+                  { id: 'overlay', label: 'Superposées' },
+                ] as const
+              ).map((opt) => {
+                const active = chartMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setChartMode(opt.id)}
+                    className="relative px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors"
+                    style={{
+                      color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {active && (
+                      <motion.div
+                        layoutId="calendar-chart-pill"
+                        className="absolute inset-0 rounded-lg"
+                        style={{
+                          backgroundColor: 'var(--bg-card)',
+                          border: '1px solid rgba(0, 255, 136, 0.34)',
+                          boxShadow: '0 0 12px -5px rgba(0, 255, 136, 0.45)',
+                        }}
+                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
         </div>
 
         {/* Ruban horizontal des jours de la période */}
@@ -977,7 +1002,7 @@ export function CalendarTab({ onOpenDayInJournal }: CalendarTabProps) {
                 type="button"
                 data-selected-day={isSelected ? 'true' : undefined}
                 onClick={() => selectDay(d.dateKey)}
-                className="min-w-[44px] py-1.5 px-2 rounded-xl flex flex-col items-center justify-center shrink-0 transition-transform active:scale-95 tabular-nums"
+                className="min-w-[44px] py-1.5 px-2 rounded-xl flex flex-col items-center justify-center shrink-0 tabular-nums"
                 style={{
                   backgroundColor: isSelected
                     ? 'var(--accent-emerald)'
@@ -988,12 +1013,12 @@ export function CalendarTab({ onOpenDayInJournal }: CalendarTabProps) {
                     isToday && !isSelected
                       ? '1px solid var(--accent-emerald)'
                       : '1px solid transparent',
-                  color: isSelected ? '#FFFFFF' : 'var(--text-primary)',
+                  color: isSelected ? 'var(--on-emerald)' : 'var(--text-primary)',
                 }}
               >
                 <span
                   className="text-[10px] font-medium leading-none"
-                  style={{ color: isSelected ? 'rgba(255,255,255,0.85)' : 'var(--text-muted)' }}
+                  style={{ color: isSelected ? 'var(--on-emerald)' : 'var(--text-muted)' }}
                 >
                   {d.short.weekday}
                 </span>
@@ -1003,7 +1028,7 @@ export function CalendarTab({ onOpenDayInJournal }: CalendarTabProps) {
                   style={{
                     backgroundColor: hasData
                       ? isSelected
-                        ? '#FFFFFF'
+                        ? 'var(--on-emerald)'
                         : 'var(--accent-emerald)'
                       : 'transparent',
                   }}
@@ -1016,14 +1041,32 @@ export function CalendarTab({ onOpenDayInJournal }: CalendarTabProps) {
 
       {/* Section courbes horizontales Calories & Macronutriments */}
       <section className="space-y-3">
-        {chartMode === 'stacked' ? (
-          SERIES_CONFIGS.map((series, idx) => renderSingleCurveCard(series, idx))
-        ) : (
-          <>
-            {renderOverlayMacroCard()}
-            {renderSingleCurveCard(SERIES_CONFIGS[0], 1)}
-          </>
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          {chartMode === 'stacked' ? (
+            <motion.div
+              key="chart-stacked"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-3"
+            >
+              {SERIES_CONFIGS.map((series, idx) => renderSingleCurveCard(series, idx))}
+            </motion.div>
+          ) : (
+            <motion.div
+              key="chart-overlay"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-3"
+            >
+              {renderOverlayMacroCard()}
+              {renderSingleCurveCard(SERIES_CONFIGS[0], 1)}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </section>
 
       {/* Détail complet du jour sélectionné avec barres horizontales */}
@@ -1041,8 +1084,8 @@ export function CalendarTab({ onOpenDayInJournal }: CalendarTabProps) {
           <button
             type="button"
             onClick={() => onOpenDayInJournal(selectedDate)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold text-white flex items-center gap-1 shrink-0 transition-transform active:scale-95"
-            style={{ backgroundColor: 'var(--accent-emerald)' }}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
+            style={{ backgroundColor: 'var(--accent-emerald)', color: 'var(--on-emerald)' }}
           >
             <Calendar className="w-3.5 h-3.5" /> Ouvrir dans Journal
           </button>

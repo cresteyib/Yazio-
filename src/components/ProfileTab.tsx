@@ -19,6 +19,7 @@ import {
   testGarminWorkerHealth,
 } from '../utils/garminSync';
 import { ACTIVITY_MULTIPLIERS, calculateNutritionGoals, GOAL_ADJUSTMENTS } from '../utils/nutrition';
+import { AnimatedNumber, AppleAccordion, AppleSelect, AppleSwitch } from './AppleMotion';
 
 type NumericFieldKey = 'age' | 'heightCm' | 'weightKg' | 'targetWeightKg';
 
@@ -132,7 +133,7 @@ export function ProfileTab() {
             Métabolisme
           </div>
           <div className="text-sm font-extrabold tabular-nums" style={{ color: 'var(--accent-emerald)' }}>
-            {goals.bmr} kcal
+            <AnimatedNumber value={goals.bmr} /> kcal
           </div>
         </div>
       </section>
@@ -148,6 +149,7 @@ export function ProfileTab() {
             style={{
               backgroundColor: theme === 'dark' ? 'var(--accent-emerald-soft)' : 'var(--bg-elevated)',
               border: theme === 'dark' ? '1.5px solid var(--accent-emerald)' : '1px solid var(--border-subtle)',
+              boxShadow: theme === 'dark' ? '0 0 18px -6px rgba(0, 255, 136, 0.5)' : 'none',
             }}
           >
             <div className="flex items-center gap-2 mb-1">
@@ -166,6 +168,7 @@ export function ProfileTab() {
             style={{
               backgroundColor: theme === 'light' ? 'var(--accent-emerald-soft)' : 'var(--bg-elevated)',
               border: theme === 'light' ? '1.5px solid var(--accent-emerald)' : '1px solid var(--border-subtle)',
+              boxShadow: theme === 'light' ? '0 0 16px -6px rgba(5, 150, 105, 0.4)' : 'none',
             }}
           >
             <div className="flex items-center gap-2 mb-1">
@@ -211,7 +214,7 @@ export function ProfileTab() {
                 className="py-2.5 rounded-xl text-xs font-bold transition-all"
                 style={{
                   backgroundColor: profile.gender === g.id ? 'var(--accent-emerald)' : 'var(--bg-elevated)',
-                  color: profile.gender === g.id ? '#FFFFFF' : 'var(--text-secondary)',
+                  color: profile.gender === g.id ? 'var(--on-emerald)' : 'var(--text-secondary)',
                 }}
               >
                 {g.label}
@@ -324,18 +327,16 @@ export function ProfileTab() {
           <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-secondary)' }}>
             Niveau d’activité physique
           </label>
-          <select
+          <AppleSelect<ActivityLevel>
             value={profile.activityLevel}
-            onChange={(e) => updateProfile({ activityLevel: e.target.value as ActivityLevel })}
-            className="w-full px-3 py-2.5 rounded-xl text-xs font-semibold outline-none"
-            style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
-          >
-            {(Object.keys(ACTIVITY_MULTIPLIERS) as ActivityLevel[]).map((lvl) => (
-              <option key={lvl} value={lvl}>
-                {ACTIVITY_MULTIPLIERS[lvl].label} — {ACTIVITY_MULTIPLIERS[lvl].desc}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Niveau d’activité physique"
+            onChange={(val) => updateProfile({ activityLevel: val })}
+            options={(Object.keys(ACTIVITY_MULTIPLIERS) as ActivityLevel[]).map((lvl) => ({
+              value: lvl,
+              label: ACTIVITY_MULTIPLIERS[lvl].label,
+              description: ACTIVITY_MULTIPLIERS[lvl].desc,
+            }))}
+          />
         </div>
 
         {/* Objectif */}
@@ -354,7 +355,7 @@ export function ProfileTab() {
                   className="py-2.5 px-2 rounded-xl text-[11px] font-bold transition-all text-center"
                   style={{
                     backgroundColor: active ? 'var(--accent-blue)' : 'var(--bg-elevated)',
-                    color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                    color: active ? 'var(--on-blue)' : 'var(--text-secondary)',
                   }}
                 >
                   {GOAL_ADJUSTMENTS[g].label}
@@ -389,14 +390,16 @@ export function ProfileTab() {
         <div className="p-3.5 rounded-2xl yazio-elevated space-y-2.5">
           <div className="flex items-center justify-between text-xs">
             <span style={{ color: 'var(--text-secondary)' }}>Dépense de maintien (TDEE)</span>
-            <span className="font-bold tabular-nums">{autoGoals.tdee} kcal / j</span>
+            <span className="font-bold tabular-nums">
+              <AnimatedNumber value={autoGoals.tdee} /> kcal / j
+            </span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="font-bold">
               {customMacros.enabled ? 'Objectif personnalisé actif' : 'Objectif Journal appliqué'}
             </span>
             <span className="font-extrabold text-base tabular-nums" style={{ color: 'var(--accent-emerald)' }}>
-              {goals.calories} kcal / j
+              <AnimatedNumber value={goals.calories} /> kcal / j
             </span>
           </div>
           {customMacros.enabled && (
@@ -450,24 +453,11 @@ export function ProfileTab() {
             </div>
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={garminConfig.enabled}
-            aria-label="Activer la synchronisation Garmin Connect"
-            onClick={() => updateGarminConfig({ enabled: !garminConfig.enabled })}
-            className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0"
-            style={{
-              backgroundColor: garminConfig.enabled ? 'var(--accent-emerald)' : 'var(--ring-track)',
-            }}
-          >
-            <div
-              className="w-5 h-5 rounded-full bg-white shadow transition-transform"
-              style={{
-                transform: garminConfig.enabled ? 'translateX(20px)' : 'translateX(0px)',
-              }}
-            />
-          </button>
+          <AppleSwitch
+            checked={garminConfig.enabled}
+            onChange={(next) => updateGarminConfig({ enabled: next })}
+            ariaLabel="Activer la synchronisation Garmin Connect"
+          />
         </div>
 
         {/* URL Worker + Clé proxy optionnelle */}
@@ -520,43 +510,43 @@ export function ProfileTab() {
         </div>
 
         {/* Options de calcul */}
-        <div className="space-y-2 text-xs">
-          <label className="flex items-center justify-between gap-2 cursor-pointer">
+        <div className="space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
             <span style={{ color: 'var(--text-secondary)' }}>
               Appliquer l’ajustement objectif ({GOAL_ADJUSTMENTS[profile.goal].kcalDelta > 0 ? '+' : ''}
               {GOAL_ADJUSTMENTS[profile.goal].kcalDelta} kcal)
             </span>
-            <input
-              type="checkbox"
+            <AppleSwitch
+              size="sm"
               checked={garminConfig.applyGoalAdjustment}
-              onChange={(e) => updateGarminConfig({ applyGoalAdjustment: e.target.checked })}
-              className="accent-emerald-500 w-4 h-4"
+              onChange={(next) => updateGarminConfig({ applyGoalAdjustment: next })}
+              ariaLabel="Appliquer l’ajustement objectif"
             />
-          </label>
+          </div>
 
-          <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <div className="flex items-center justify-between gap-2">
             <span style={{ color: 'var(--text-secondary)' }}>
               Projeter le BMR sur 24h en cours de journée
             </span>
-            <input
-              type="checkbox"
+            <AppleSwitch
+              size="sm"
               checked={garminConfig.useProjectedFullDayBmr}
-              onChange={(e) => updateGarminConfig({ useProjectedFullDayBmr: e.target.checked })}
-              className="accent-emerald-500 w-4 h-4"
+              onChange={(next) => updateGarminConfig({ useProjectedFullDayBmr: next })}
+              ariaLabel="Projeter le BMR sur 24h en cours de journée"
             />
-          </label>
+          </div>
 
-          <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <div className="flex items-center justify-between gap-2">
             <span style={{ color: 'var(--text-secondary)' }}>
               Synchronisation auto à l’ouverture
             </span>
-            <input
-              type="checkbox"
+            <AppleSwitch
+              size="sm"
               checked={garminConfig.autoSyncOnLoad}
-              onChange={(e) => updateGarminConfig({ autoSyncOnLoad: e.target.checked })}
-              className="accent-emerald-500 w-4 h-4"
+              onChange={(next) => updateGarminConfig({ autoSyncOnLoad: next })}
+              ariaLabel="Synchronisation auto à l’ouverture"
             />
-          </label>
+          </div>
         </div>
 
         {/* Boutons d'action */}
@@ -710,13 +700,18 @@ export function ProfileTab() {
           </div>
         )}
 
-        <details className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          <summary className="cursor-pointer font-semibold">
-            Déployer le proxy Cloudflare Workers (dossier workers/garmin-proxy/)
-          </summary>
+        <AppleAccordion
+          className="text-[11px]"
+          summary="Déployer le proxy Cloudflare Workers (dossier workers/garmin-proxy/)"
+          summaryClassName="w-full flex items-center justify-between gap-2 text-left cursor-pointer font-semibold"
+        >
           <pre
             className="mt-2 p-2.5 rounded-xl text-[10px] overflow-x-auto leading-relaxed"
-            style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--text-muted)',
+            }}
           >
 {`cd workers/garmin-proxy
 npx wrangler login
@@ -725,7 +720,7 @@ npx wrangler secret put GARMIN_REFRESH_TOKEN
 npx wrangler secret put PROXY_API_KEY
 npx wrangler deploy`}
           </pre>
-        </details>
+        </AppleAccordion>
       </section>
 
       {/* Guide installation PWA iPhone */}

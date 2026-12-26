@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   ChevronDown,
@@ -22,6 +22,7 @@ import { useYazio } from '../context/YazioContext';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import type { AiParsedIngredient, ExtractedNutritionItem, MealType } from '../types';
+import { AppleAccordion, AppleBottomSheet, AppleCollapse } from './AppleMotion';
 import {
   extractNutritionItemsLocally,
   formatStrictNutritionJson,
@@ -444,15 +445,8 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
   const canUseMic = directAudioEnabled ? audioRecorder.isSupported : speech.isSupported;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
-      onClick={handleClose}
-    >
-      <div
-        className="w-full max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 animate-sheet-up"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="w-full">
+      <div>
         {/* En-tête */}
         <div className="flex items-center justify-between mb-3 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -523,7 +517,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
         </div>
 
         {/* Configuration du moteur d'extraction JSON / IA gratuite (0 € sans CB) */}
-        {showSettings && (
+        <AppleCollapse isOpen={showSettings}>
           <div
             className="p-3.5 rounded-2xl yazio-elevated mb-4 space-y-2.5 text-xs"
             style={{ border: '1px solid var(--border-color)' }}
@@ -667,17 +661,20 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
               </div>
             )}
 
-            <details className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              <summary className="cursor-pointer font-semibold">Voir le prompt système intégré</summary>
+            <AppleAccordion
+              className="text-[10px]"
+              summary="Voir le prompt système intégré"
+              summaryClassName="w-full flex items-center justify-between gap-2 text-left cursor-pointer font-semibold"
+            >
               <pre
                 className="mt-1.5 p-2 rounded-xl whitespace-pre-wrap leading-relaxed"
-                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}
+                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}
               >
                 {NUTRITION_EXTRACTION_SYSTEM_PROMPT}
               </pre>
-            </details>
+            </AppleAccordion>
           </div>
-        )}
+        </AppleCollapse>
 
         {/* Bouton principal microphone + onde audio en direct */}
         <div className="p-4 rounded-2xl yazio-elevated mb-4 text-center space-y-3">
@@ -943,6 +940,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
 
             {/* Liste des aliments détectés */}
             <div className="space-y-2">
+              <AnimatePresence initial={false}>
               {parsedItems.map((item) => {
                 const m = computeMacrosForGrams(item.food, item.grams);
                 const showUnitConversion = item.extracted && item.extracted.unité !== 'g';
@@ -956,8 +954,13 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                     )
                   : null;
                 return (
-                  <div
+                  <motion.div
                     key={item.id}
+                    layout
+                    initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.96, transition: { duration: 0.18 } }}
+                    transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
                     className="flex items-center justify-between gap-2 p-3 rounded-2xl yazio-elevated"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1011,9 +1014,10 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
+              </AnimatePresence>
             </div>
 
             {/* Aperçu JSON strict repliable */}
@@ -1031,7 +1035,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                 {showJson ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
 
-              {showJson && (
+              <AppleCollapse isOpen={showJson}>
                 <div className="px-3 pb-3 space-y-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <div className="flex items-center justify-between pt-2">
                     <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
@@ -1054,7 +1058,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
                     {strictJsonText}
                   </pre>
                 </div>
-              )}
+              </AppleCollapse>
             </div>
 
             {/* Résumé global macros */}
@@ -1076,7 +1080,7 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
             <button
               type="button"
               onClick={handleAddAll}
-              className="w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
+              className="w-full py-3.5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2"
               style={{ backgroundColor: 'var(--accent-emerald)' }}
             >
               <Check className="w-4 h-4" />
@@ -1090,12 +1094,13 @@ function VoiceDictationContent({ initialMealType, onClose }: Omit<VoiceDictation
 }
 
 export function VoiceDictationModal({ isOpen, initialMealType, onClose }: VoiceDictationModalProps) {
-  if (!isOpen) return null;
   return (
-    <VoiceDictationContent
-      key={initialMealType}
-      initialMealType={initialMealType}
-      onClose={onClose}
-    />
+    <AppleBottomSheet isOpen={isOpen} onClose={onClose} ariaLabel="Dictée vocale">
+      <VoiceDictationContent
+        key={initialMealType}
+        initialMealType={initialMealType}
+        onClose={onClose}
+      />
+    </AppleBottomSheet>
   );
 }

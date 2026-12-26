@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mtrack-pwa-v12';
+const CACHE_NAME = 'mtrack-pwa-v13';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -7,11 +7,11 @@ self.addEventListener('install', (event) => {
       .open(CACHE_NAME)
       .then((cache) =>
         cache.addAll([
-          './manifest.json',
-          './icon-180.png',
-          './icon-192.png',
-          './icon-512.png',
-          './favicon.svg',
+          './manifest.json?v=3',
+          './icon-180.png?v=3',
+          './icon-192.png?v=3',
+          './icon-512.png?v=3',
+          './favicon.svg?v=3',
         ])
       )
       .catch(() => undefined)
